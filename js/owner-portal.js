@@ -129,8 +129,17 @@
         setStatus(authStatus, "The sign-in service could not be reached.");
         return null;
       }
-      return response.json();
+      return response.json().then((profile) => {
+        if (window.OmniprodAccess && Array.isArray(profile.permissions)) {
+          window.OmniprodAccess.permissions = profile.permissions;
+        }
+        return profile;
+      });
     });
+  }
+
+  function can(key) {
+    return !window.OmniprodAccess || window.OmniprodAccess.can(key);
   }
 
   function renderSummary(summary) {
@@ -202,7 +211,10 @@
       const total = document.createElement("span");
       total.textContent = money(order.total_cents, order.currency);
       link.append(reference, customer, fulfilment, payment, total);
-      entry.append(link, downloadLink(order.id));
+      entry.append(link);
+      if (can("orders.export")) {
+        entry.append(downloadLink(order.id));
+      }
       table.append(entry);
     });
     host.append(table);
@@ -237,14 +249,16 @@
         window.location.assign("login.html");
         return;
       }
-      if (!summaryResponse.ok || !listResponse.ok) {
+      if (!listResponse.ok) {
         setStatus(status, "Orders could not be loaded.");
         if (retry) {
           retry.hidden = false;
         }
         return;
       }
-      renderSummary(await summaryResponse.json());
+      if (summaryResponse.ok) {
+        renderSummary(await summaryResponse.json());
+      }
       renderOrders(await listResponse.json());
     }).catch(() => {
       setStatus(status, "Orders could not be loaded.");
@@ -301,7 +315,9 @@
     document.title = "Autonovent | " + order.order_number;
     setStatus(status, "");
     host.replaceChildren();
-    host.append(downloadLink(order.id));
+    if (can("orders.export")) {
+      host.append(downloadLink(order.id));
+    }
 
     const facts = document.createElement("dl");
     facts.className = "owner-facts";
@@ -341,6 +357,46 @@
         list.append(row);
       });
       host.append(list);
+    }
+
+    const notesHeading = document.createElement("h2");
+    notesHeading.textContent = "Notes";
+    host.append(notesHeading);
+    const noteList = document.createElement("ul");
+    (order.notes || []).forEach((note) => {
+      const item = document.createElement("li");
+      item.textContent = when(note.created_at) + " · " + note.author + " — " + note.body;
+      noteList.append(item);
+    });
+    if (noteList.childElementCount) {
+      host.append(noteList);
+    }
+    if (order.can_add_notes) {
+      const noteForm = document.createElement("form");
+      noteForm.className = "enquiry-form";
+      const noteField = document.createElement("textarea");
+      noteField.maxLength = 2000;
+      noteField.required = true;
+      noteField.placeholder = "Add a note";
+      const noteButton = document.createElement("button");
+      noteButton.className = "button button--secondary";
+      noteButton.type = "submit";
+      noteButton.textContent = "Add note";
+      noteForm.append(noteField, noteButton);
+      noteForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        api("/api/v1/orders/" + encodeURIComponent(order.id) + "/notes", {
+          method: "POST",
+          headers: { Accept: "application/json", "Content-Type": "application/json", "X-CSRF-Token": csrfFromCookie() },
+          body: JSON.stringify({ body: noteField.value }),
+        }).then((response) => {
+          if (response.ok) {
+            return response.json().then((updated) => renderDetail(updated));
+          }
+          return detailMessage(response).then((message) => setStatus(document.querySelector("[data-order-status]"), message));
+        });
+      });
+      host.append(noteForm);
     }
 
     const updateHeading = document.createElement("h2");

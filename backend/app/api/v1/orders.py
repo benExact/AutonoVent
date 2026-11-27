@@ -8,7 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.v1.auth import require_csrf, require_owner
+from app.api.v1.auth import demand, require_csrf, require_owner
+from app.auth.permissions import effective_permissions
+from app.models.access import OrderNote
 from app.db.session import get_session
 from app.models.admin import AdminUser
 from app.models.auth import AdminSession
@@ -30,6 +32,8 @@ from app.schemas.order import (
     OrderItemView,
     OrderListItem,
     OrderListResponse,
+    OrderNoteView,
+    OrderNoteWrite,
     OrderSummary,
     StatusEventView,
 )
@@ -38,13 +42,13 @@ router = APIRouter()
 UNAVAILABLE = "Orders are temporarily unavailable."
 
 
-def _list_item(order: Order) -> OrderListItem:
+def _list_item(order: Order, *, reveal_customer: bool) -> OrderListItem:
     return OrderListItem(
         id=order.id,
         order_number=order.order_number,
         created_at=order.created_at,
         customer_name=order.customer_name,
-        customer_email=order.customer_email,
+        customer_email=order.customer_email if reveal_customer else "",
         fulfilment_status=order.fulfilment_status,
         payment_status=order.payment_status,
         currency=order.currency,
@@ -53,12 +57,17 @@ def _list_item(order: Order) -> OrderListItem:
     )
 
 
-def _detail(session: Session, order: Order) -> OrderDetail:
+def _detail(session: Session, order: Order, permissions: set[str]) -> OrderDetail:
     events = sorted(order.status_events, key=lambda event: (event.created_at, str(event.id)))
     items = sorted(order.items, key=lambda item: (item.product_name, str(item.id)))
     provider, reference = latest_payment_identity(session, order.id)
-    return OrderDetail(
-        **_list_item(order).model_dump(),
+    reveal = "orders.view_customer_details" in permissions
+    statuses = allowed_fulfilment_statuses(order.fulfilment_status) if "orders.update_status" in permissions else []
+    if "orders.cancel" not in permissions:
+        statuses = [status for status in statuses if status != "cancelled"]
+    notes = session.scalars(select(OrderNote).where(OrderNote.order_id == order.id).order_by(OrderNote.created_at, OrderNote.id)).all()
+    detail = OrderDetail(
+        **_list_item(order, reveal_customer=reveal).model_dump(),
         customer_phone=order.customer_phone,
         subtotal_cents=order.subtotal_cents,
         shipping_cents=order.shipping_cents,
@@ -99,15 +108,30 @@ def _detail(session: Session, order: Order) -> OrderDetail:
             )
             for event in events
         ],
-        allowed_fulfilment_statuses=allowed_fulfilment_statuses(order.fulfilment_status),
+        allowed_fulfilment_statuses=statuses,
+        notes=[OrderNoteView(author=note.author, body=note.body, created_at=note.created_at) for note in notes],
+        can_add_notes="orders.add_notes" in permissions,
     )
+    if not reveal:
+        detail.customer_phone = None
+        detail.delivery_name = None
+        detail.delivery_line1 = None
+        detail.delivery_line2 = None
+        detail.delivery_suburb = None
+        detail.delivery_city = None
+        detail.delivery_region = None
+        detail.delivery_postal_code = None
+        detail.delivery_country = None
+    return detail
 
 
 @router.get("/orders/summary", response_model=OrderSummary)
 def summary(
-    _principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
     session: Session = Depends(get_session),
 ) -> OrderSummary:
+    owner, _row = principal
+    demand(session, owner, "dashboard.view")
     try:
         total, payment, fulfilment = order_summary(session)
     except SQLAlchemyError:
@@ -121,9 +145,12 @@ def orders(
     offset: int = Query(default=0, ge=0),
     fulfilment_status: str | None = None,
     payment_status: str | None = None,
-    _principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
     session: Session = Depends(get_session),
 ) -> OrderListResponse:
+    owner, _row = principal
+    demand(session, owner, "orders.view")
+    reveal = "orders.view_customer_details" in effective_permissions(session, owner)
     try:
         rows, total = list_orders(
             session,
@@ -136,30 +163,34 @@ def orders(
         raise HTTPException(status_code=422, detail=str(exc)) from None
     except SQLAlchemyError:
         raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
-    return OrderListResponse(orders=[_list_item(row) for row in rows], total=total, limit=limit, offset=offset)
+    return OrderListResponse(orders=[_list_item(row, reveal_customer=reveal) for row in rows], total=total, limit=limit, offset=offset)
 
 
 @router.get("/orders/{order_id}", response_model=OrderDetail)
 def order_detail(
     order_id: uuid.UUID,
-    _principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
     session: Session = Depends(get_session),
 ) -> OrderDetail:
+    owner, _row = principal
+    demand(session, owner, "orders.view")
     try:
         order = get_order(session, order_id)
     except SQLAlchemyError:
         raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
     if order is None:
         raise HTTPException(status_code=404, detail="The order does not exist.")
-    return _detail(session, order)
+    return _detail(session, order, effective_permissions(session, owner))
 
 
 @router.get("/orders/{order_id}/document")
 def order_document(
     order_id: uuid.UUID,
-    _principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
     session: Session = Depends(get_session),
 ) -> Response:
+    owner, _row = principal
+    demand(session, owner, "orders.export", "orders.view_customer_details")
     try:
         order = get_order(session, order_id)
         payments = list(session.scalars(select(Payment).where(Payment.order_id == order_id))) if order is not None else []
@@ -183,6 +214,10 @@ def change_fulfilment(
     session: Session = Depends(get_session),
 ) -> OrderDetail:
     owner, _row = principal
+    if body.status == "cancelled":
+        demand(session, owner, "orders.cancel")
+    else:
+        demand(session, owner, "orders.update_status")
     try:
         update_fulfilment_status(session, order_id, body.status, owner.email)
         order = get_order(session, order_id)
@@ -193,4 +228,32 @@ def change_fulfilment(
         raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
     if order is None:
         raise HTTPException(status_code=404, detail="The order does not exist.")
-    return _detail(session, order)
+    return _detail(session, order, effective_permissions(session, owner))
+
+
+@router.post("/orders/{order_id}/notes", response_model=OrderDetail)
+def add_note(
+    order_id: uuid.UUID,
+    body: OrderNoteWrite,
+    principal: tuple[AdminUser, AdminSession] = Depends(require_csrf),
+    session: Session = Depends(get_session),
+) -> OrderDetail:
+    owner, _row = principal
+    demand(session, owner, "orders.add_notes")
+    text = " ".join(body.body.split())
+    if not text:
+        raise HTTPException(status_code=422, detail="Enter a note.")
+    try:
+        order = get_order(session, order_id)
+        if order is None:
+            raise HTTPException(status_code=404, detail="The order does not exist.")
+        session.add(OrderNote(order_id=order.id, author=owner.email, body=text[:2000]))
+        session.commit()
+        order = get_order(session, order_id)
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
+    if order is None:
+        raise HTTPException(status_code=404, detail="The order does not exist.")
+    return _detail(session, order, effective_permissions(session, owner))

@@ -198,3 +198,56 @@ def _when(value: datetime) -> str:
 
 def _esc(value: str) -> str:
     return html.escape(value, quote=True)
+
+
+def account_invitation(*, name: str, link: str, hours: int) -> tuple[str, str, str]:
+    subject = "You have been invited to the Omniprod owner portal"
+    greeting = name or "there"
+    text = "\n".join(
+        [
+            f"Hello {greeting},",
+            "",
+            "An Omniprod owner invited you to the owner portal.",
+            "Open the link below and choose your own password.",
+            "The link can be used once and then it stops working.",
+            f"It expires in {hours} hours.",
+            "",
+            link,
+            "",
+            "If you were not expecting this invitation, you can ignore this email.",
+        ]
+    )
+    html_body = f"""<!DOCTYPE html>
+<html lang="en"><body>
+<p>Hello {_esc(greeting)},</p>
+<p>An Omniprod owner invited you to the owner portal.</p>
+<p><a href="{_esc(link)}">Create your password</a></p>
+<p>The link can be used once. It expires in {hours} hours.</p>
+<p>If you were not expecting this invitation, you can ignore this email.</p>
+</body></html>"""
+    return subject, text, html_body
+
+
+def password_reset_message(*, name: str, link: str, hours: int) -> tuple[str, str, str]:
+    subject = "Reset your Omniprod owner portal password"
+    greeting = name or "there"
+    text = "\n".join(
+        [
+            f"Hello {greeting},",
+            "",
+            "A password reset was requested for your Omniprod owner portal account.",
+            "Open the link below and choose a new password.",
+            "The link can be used once.",
+            f"It expires in {hours} hours.",
+            "",
+            link,
+        ]
+    )
+    html_body = f"""<!DOCTYPE html>
+<html lang="en"><body>
+<p>Hello {_esc(greeting)},</p>
+<p>A password reset was requested for your Omniprod owner portal account.</p>
+<p><a href="{_esc(link)}">Choose a new password</a></p>
+<p>The link can be used once. It expires in {hours} hours.</p>
+</body></html>"""
+    return subject, text, html_body

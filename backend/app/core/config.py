@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     auth_session_idle_seconds: int = 7200
     auth_login_max_failures: int = 5
     auth_login_window_seconds: int = 900
+    invitation_ttl_seconds: int = 172800
+    public_site_url: str = ""
     checkout_simulation_enabled: bool = False
     checkout_simulation_rates: str = ""
     checkout_simulation_region_extras: str = ""
@@ -208,6 +210,14 @@ class Settings(BaseSettings):
         self.address_provider = provider
         if provider == "google" and not self.google_places_api_key.strip():
             raise ValueError("Google address search needs GOOGLE_PLACES_API_KEY.")
+        if self.invitation_ttl_seconds < 3600 or self.invitation_ttl_seconds > 14 * 24 * 3600:
+            raise ValueError("Invitation links must expire between 1 hour and 14 days.")
+        site = self.public_site_url.strip().rstrip("/")
+        if not site:
+            site = "https://omniprod.co.za" if env == "production" else "http://127.0.0.1:8765"
+        if not site.startswith("https://") and not site.startswith("http://"):
+            raise ValueError("PUBLIC_SITE_URL must be an http or https address.")
+        self.public_site_url = site
         return self
 
     @property

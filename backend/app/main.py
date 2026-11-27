@@ -2,10 +2,29 @@
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.requests import Request
 
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
 from app.products.images import router as product_images_router
+
+# Nginx allows 26 MB. Starlette otherwise stops each multipart part at 1 MB,
+# before the 5 MB image check and the 25 MB specification-sheet check.
+_MAX_UPLOAD_PART_BYTES = 26 * 1024 * 1024
+_original_form = Request.form
+
+
+def _form(
+    self: Request,
+    *,
+    max_files: int | float = 1000,
+    max_fields: int | float = 1000,
+    max_part_size: int = _MAX_UPLOAD_PART_BYTES,
+):
+    return _original_form(self, max_files=max_files, max_fields=max_fields, max_part_size=max_part_size)
+
+
+Request.form = _form  # type: ignore[method-assign]
 
 
 def create_app() -> FastAPI:

@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.auth.access import AccessError, accept_invitation, complete_password_reset
+from app.auth.permissions import FORBIDDEN, effective_permissions, has_all
 from app.auth.service import (
     AUTH_REQUIRED,
     CSRF_FAILED,
@@ -37,6 +39,24 @@ class LoginRequest(BaseModel):
 class OwnerSessionView(BaseModel):
     email: str
     role: str
+
+
+class OwnerProfileView(BaseModel):
+    email: str
+    role: str
+    first_name: str
+    last_name: str
+    permissions: list[str]
+
+
+class TokenPassword(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=12, max_length=200)
+
+
+def demand(session: Session, owner: AdminUser, *keys: str) -> None:
+    if not has_all(session, owner, keys):
+        raise HTTPException(status_code=403, detail=FORBIDDEN)
 
 
 def _cookie_kwargs(*, secure: bool, max_age: int, httponly: bool) -> dict[str, object]:
@@ -138,7 +158,50 @@ def logout(
     return response
 
 
-@router.get("/me", response_model=OwnerSessionView)
-def me(principal: tuple[AdminUser, AdminSession] = Depends(require_owner)) -> OwnerSessionView:
+@router.get("/me", response_model=OwnerProfileView)
+def me(
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    session: Session = Depends(get_session),
+) -> OwnerProfileView:
     owner, _row = principal
-    return OwnerSessionView(email=owner.email, role=owner.role)
+    return OwnerProfileView(
+        email=owner.email,
+        role=owner.role,
+        first_name=owner.first_name,
+        last_name=owner.last_name,
+        permissions=sorted(effective_permissions(session, owner)),
+    )
+
+
+@router.post("/invitations/accept", status_code=204)
+def accept_owner_invitation(
+    body: TokenPassword,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> Response:
+    if not anonymous_csrf_ok(request.headers.get(CSRF_HEADER), request.cookies.get(CSRF_COOKIE)):
+        raise HTTPException(status_code=403, detail=CSRF_FAILED)
+    try:
+        accept_invitation(session, body.token, body.password)
+    except AccessError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from None
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="The invitation could not be accepted.") from None
+    return Response(status_code=204)
+
+
+@router.post("/password-reset/complete", status_code=204)
+def complete_owner_password_reset(
+    body: TokenPassword,
+    request: Request,
+    session: Session = Depends(get_session),
+) -> Response:
+    if not anonymous_csrf_ok(request.headers.get(CSRF_HEADER), request.cookies.get(CSRF_COOKIE)):
+        raise HTTPException(status_code=403, detail=CSRF_FAILED)
+    try:
+        complete_password_reset(session, body.token, body.password)
+    except AccessError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message) from None
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail="The password could not be reset.") from None
+    return Response(status_code=204)

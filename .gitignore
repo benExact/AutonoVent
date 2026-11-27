@@ -11,3 +11,4 @@ __pycache__/
 backups/
 backend/.shiplogic-rate-response.json
 *.dump
+deployment/deploy.local.json

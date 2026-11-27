@@ -16,10 +16,11 @@
           <img class="brand-logo" src="../assets/images/omniprod-logo.png" width="899" height="132" alt="Omniprod">
         </a>
         <nav class="owner-portal__nav" aria-label="Owner">
-          <a href="orders.html">Orders</a>
-          <a href="products.html" aria-current="page">Products</a>
-          <a href="carousel.html">Homepage carousel</a>
-          <a href="history.html">History</a>
+          <a href="orders.html" data-requires="orders.view dashboard.view">Orders</a>
+          <a href="products.html" aria-current="page" data-requires="products.view">Products</a>
+          <a href="carousel.html" data-requires="carousel.view">Carousel</a>
+          <a href="history.html" data-requires="history.view">History</a>
+          <a href="users.html" data-requires="users.view">User Management</a>
           <button class="button button--secondary" type="button" data-auth-logout hidden>Sign out</button>
         </nav>
       </header>
@@ -28,7 +29,7 @@
       <section class="owner-products" aria-labelledby="product-list-heading">
         <div class="owner-section-head">
           <h2 id="product-list-heading">Products</h2>
-          <button class="button button--primary" type="button" data-product-add>Add Product</button>
+          <button class="button button--primary" type="button" data-product-add data-requires="products.create">Add Product</button>
         </div>
         <p class="owner-notice" role="status" data-products-notice hidden></p>
         <p class="form-status" role="status" data-products-status>Loading products.</p>
@@ -51,7 +52,7 @@
             <label for="product-sku">SKU</label>
             <input id="product-sku" name="sku" type="text" maxlength="64">
           </div>
-          <div class="field">
+          <div class="field" data-requires="products.change_price">
             <label for="product-price">Selling price</label>
             <div class="price-entry">
               <span aria-hidden="true">R</span>
@@ -74,12 +75,12 @@
               <option value="false">Out of stock</option>
             </select>
           </div>
-          <fieldset class="field" data-spec-list>
+          <fieldset class="field" data-spec-list data-requires="products.manage_specifications">
             <legend>Specifications</legend>
             <div data-spec-rows></div>
             <button class="button button--secondary" type="button" data-spec-add>Add specification</button>
           </fieldset>
-          <fieldset class="field owner-media" data-gallery>
+          <fieldset class="field owner-media" data-gallery data-requires="products.manage_images">
             <legend>Product images</legend>
             <div class="owner-media__head">
               <p class="owner-media__count" data-product-image-count>0 of 4 images</p>
@@ -93,7 +94,7 @@
             <ol class="owner-gallery" data-product-gallery aria-label="Product images in display order"></ol>
             <p class="form-status" role="status" data-gallery-status></p>
           </fieldset>
-          <fieldset class="field spec-sheet-editor" data-spec-sheet>
+          <fieldset class="field spec-sheet-editor" data-spec-sheet data-requires="products.manage_specification_sheets">
             <legend>Product Specification Sheet</legend>
             <div class="spec-sheet-editor__toggle">
               <label class="switch" for="product-spec-sheet-enabled">
@@ -137,7 +138,7 @@
           <div class="button-row">
             <button class="button button--primary" type="submit" data-product-submit>Save product</button>
             <button class="button button--secondary" type="button" data-product-clear>Cancel</button>
-            <button class="button button--secondary" type="button" data-product-delete hidden>Delete product</button>
+            <button class="button button--secondary" type="button" data-product-delete hidden data-requires="products.delete">Delete product</button>
           </div>
           <p class="form-status" role="status" data-product-save></p>
         </form>
@@ -155,6 +156,7 @@
       </dialog>
     </main>
     <script src="../js/config.js"></script>
+    <script src="../js/owner-access.js"></script>
     <script src="../js/money.js"></script>
     <script src="../js/owner-gallery-order.js"></script>
     <script src="../js/owner-products.js"></script>

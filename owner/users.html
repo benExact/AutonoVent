@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Omniprod | User Management</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="../favicon.ico" sizes="16x16">
+    <link rel="stylesheet" href="../css/styles.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#owner-users">Skip to user management</a>
+    <main class="owner-portal" id="owner-users">
+      <header class="owner-portal__bar">
+        <a class="brand" href="../index.html" aria-label="Omniprod">
+          <img class="brand-logo" src="../assets/images/omniprod-logo.png" width="899" height="132" alt="Omniprod">
+        </a>
+        <nav class="owner-portal__nav" aria-label="Owner">
+          <a href="orders.html" data-requires="orders.view dashboard.view">Orders</a>
+          <a href="products.html" data-requires="products.view">Products</a>
+          <a href="carousel.html" data-requires="carousel.view">Carousel</a>
+          <a href="history.html" data-requires="history.view">History</a>
+          <a href="users.html" aria-current="page" data-requires="users.view">User Management</a>
+          <button class="button button--secondary" type="button" data-auth-logout hidden>Sign out</button>
+        </nav>
+      </header>
+      <p class="form-status" role="status" data-auth-status></p>
+      <section aria-labelledby="user-list-heading">
+        <div class="owner-section-head">
+          <h2 id="user-list-heading">User Management</h2>
+          <button class="button button--primary" type="button" data-user-add hidden>Add user</button>
+        </div>
+        <p class="form-status" role="status" data-users-status>Loading users.</p>
+        <div class="history-table-wrap" data-users-table></div>
+      </section>
+      <section class="owner-product-panel" data-user-panel hidden aria-labelledby="user-form-heading">
+        <h2 id="user-form-heading" data-user-form-heading>Add user</h2>
+        <form class="enquiry-form" data-user-form>
+          <div class="field">
+            <label for="user-first-name">First name</label>
+            <input id="user-first-name" name="first_name" type="text" maxlength="80" required>
+          </div>
+          <div class="field">
+            <label for="user-last-name">Last name</label>
+            <input id="user-last-name" name="last_name" type="text" maxlength="80" required>
+          </div>
+          <div class="field">
+            <label for="user-email">Email address</label>
+            <input id="user-email" name="email" type="email" maxlength="254" required>
+          </div>
+          <div class="field">
+            <label for="user-role">Role</label>
+            <select id="user-role" name="role">
+              <option value="worker">Worker</option>
+              <option value="owner">Owner</option>
+            </select>
+          </div>
+          <p data-permission-count>0 permissions selected</p>
+          <div data-permission-groups></div>
+          <div class="button-row">
+            <button class="button button--primary" type="submit" data-user-save>Save</button>
+            <button class="button button--secondary" type="button" data-user-cancel>Cancel</button>
+          </div>
+          <p class="form-status" role="status" data-user-save-status></p>
+        </form>
+      </section>
+    </main>
+    <script src="../js/config.js"></script>
+    <script src="../js/owner-access.js"></script>
+    <script src="../js/owner-users.js"></script>
+  </body>
+</html>

@@ -1,0 +1,18 @@
+{
+  "host": "165.22.122.31",
+  "user": "root",
+  "identity_file": "",
+  "project_dir": "/var/www/omniprod",
+  "branch": "production",
+  "domain": "omniprod.co.za",
+  "compose_file": "docker-compose.production.yml",
+  "container": "omniprod-api",
+  "api_url": "http://127.0.0.1:8000",
+  "env_file": "/etc/omniprod.env",
+  "backup_dir": "/var/backups/omniprod",
+  "persistent_dirs": [
+    "/var/lib/omniprod/product-images",
+    "/var/lib/omniprod/carousel-images",
+    "/var/lib/omniprod/product-specifications"
+  ]
+}

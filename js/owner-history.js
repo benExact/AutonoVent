@@ -108,12 +108,52 @@
     );
   }
 
+  function loadAccessHistory() {
+    const accessHost = document.querySelector("[data-access-history]");
+    if (!accessHost) {
+      return;
+    }
+    api("/api/v1/admin/access-audit").then(function (response) {
+      if (!response.ok) {
+        return null;
+      }
+      return response.json();
+    }).then(function (rows) {
+      if (!rows) {
+        return;
+      }
+      if (!rows.length) {
+        accessHost.textContent = "No account changes have been recorded.";
+        return;
+      }
+      const wrap = document.createElement("div");
+      wrap.className = "history-table-wrap";
+      const table = document.createElement("table");
+      table.className = "history-table";
+      const body = document.createElement("tbody");
+      rows.forEach(function (row) {
+        const line = document.createElement("tr");
+        [row.created_at, row.action, row.actor_email, row.subject_email].forEach(function (value) {
+          const cell = document.createElement("td");
+          cell.textContent = String(value || "");
+          line.append(cell);
+        });
+        body.append(line);
+      });
+      table.append(body);
+      wrap.append(table);
+      accessHost.replaceChildren(wrap);
+    }).catch(function () {
+      accessHost.textContent = "";
+    });
+  }
+
   function load(nextPage) {
     if (loading) {
       return;
     }
-    const values = filters();
-    if (!values.start_date || !values.end_date) {
+    const values = form.hidden ? { limit: "25" } : filters();
+    if (!form.hidden && (!values.start_date || !values.end_date)) {
       setStatus("Choose both a start date and an end date.");
       return;
     }
@@ -188,8 +228,20 @@
       setStatus("The sign-in service could not be reached.");
       return;
     }
+    return response.json();
+  }).then(function (profile) {
+    if (!profile) {
+      return;
+    }
     logout.hidden = false;
+    if (window.OmniprodAccess && Array.isArray(profile.permissions)) {
+      window.OmniprodAccess.permissions = profile.permissions;
+    }
+    if (!window.OmniprodAccess || !window.OmniprodAccess.can("history.filter")) {
+      form.hidden = true;
+    }
     load(1);
+    loadAccessHistory();
   }).catch(function () {
     setStatus("The sign-in service could not be reached.");
   });

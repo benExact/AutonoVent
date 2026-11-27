@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.v1.auth import require_csrf, require_owner
+from app.api.v1.auth import demand, require_csrf, require_owner
 from app.carousel.service import (
     SlideNotFound,
     SlideRejected,
@@ -59,8 +59,10 @@ def public_slides(session: Annotated[Session, Depends(get_session)]) -> dict:
 @admin_router.get("")
 def owner_slides(
     session: Annotated[Session, Depends(get_session)],
-    _: Annotated[object, Depends(require_owner)],
+    principal: Annotated[tuple, Depends(require_owner)],
 ) -> dict:
+    owner, _row = principal
+    demand(session, owner, "carousel.view")
     try:
         slides = list_slides(session, enabled_only=False)
     except SQLAlchemyError as exc:
@@ -71,13 +73,15 @@ def owner_slides(
 @admin_router.post("", status_code=201)
 async def owner_create(
     session: Annotated[Session, Depends(get_session)],
-    _: Annotated[object, Depends(require_csrf)],
+    principal: Annotated[tuple, Depends(require_csrf)],
     image: UploadFile = File(...),
     title: str = Form(""),
     message: str = Form(""),
     display_order: int = Form(0),
     enabled: str = Form("true"),
 ) -> dict:
+    owner, _row = principal
+    demand(session, owner, "carousel.create")
     data = await image.read()
     directory = carousel_directory(get_settings())
     filename = None
@@ -102,8 +106,10 @@ def owner_update(
     slide_id: uuid.UUID,
     body: SlideChange,
     session: Annotated[Session, Depends(get_session)],
-    _: Annotated[object, Depends(require_csrf)],
+    principal: Annotated[tuple, Depends(require_csrf)],
 ) -> dict:
+    owner, _row = principal
+    demand(session, owner, "carousel.edit")
     changes = body.model_dump(exclude_unset=True)
     try:
         if "title" in changes:
@@ -124,9 +130,11 @@ def owner_update(
 async def owner_replace_image(
     slide_id: uuid.UUID,
     session: Annotated[Session, Depends(get_session)],
-    _: Annotated[object, Depends(require_csrf)],
+    principal: Annotated[tuple, Depends(require_csrf)],
     image: UploadFile = File(...),
 ) -> dict:
+    owner, _row = principal
+    demand(session, owner, "carousel.edit")
     data = await image.read()
     directory = carousel_directory(get_settings())
     try:
@@ -149,8 +157,10 @@ async def owner_replace_image(
 def owner_delete(
     slide_id: uuid.UUID,
     session: Annotated[Session, Depends(get_session)],
-    _: Annotated[object, Depends(require_csrf)],
+    principal: Annotated[tuple, Depends(require_csrf)],
 ) -> None:
+    owner, _row = principal
+    demand(session, owner, "carousel.delete")
     directory = carousel_directory(get_settings())
     try:
         filename = delete_slide(session, slide_id)

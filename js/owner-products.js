@@ -130,8 +130,17 @@
         setStatus(authStatus, "The sign-in service could not be reached.");
         return null;
       }
-      return response.json();
+      return response.json().then((profile) => {
+        if (window.OmniprodAccess && Array.isArray(profile.permissions)) {
+          window.OmniprodAccess.permissions = profile.permissions;
+        }
+        return profile;
+      });
     });
+  }
+
+  function can(key) {
+    return window.OmniprodAccess ? window.OmniprodAccess.can(key) : false;
   }
 
   function imageSource(product) {
@@ -705,7 +714,12 @@
       remove.addEventListener("click", () => removeProduct(product.id, product.name));
       const actions = document.createElement("div");
       actions.className = "button-row";
-      actions.append(edit, remove);
+      if (can("products.edit")) {
+        actions.append(edit);
+      }
+      if (can("products.delete")) {
+        actions.append(remove);
+      }
       card.append(figure, name, sku, price, state, actions);
       host.append(card);
     });
@@ -1066,19 +1080,21 @@
       if (saving) {
         return;
       }
-      let price;
-      try {
-        price = moneyInput.centsFromRands(form.price_rands.value);
-      } catch (error) {
-        setStatus(result, error.message);
-        return;
+      let price = 0;
+      if (can("products.change_price")) {
+        try {
+          price = moneyInput.centsFromRands(form.price_rands.value);
+        } catch (error) {
+          setStatus(result, error.message);
+          return;
+        }
       }
-      const specifications = specRows();
+      const specifications = can("products.manage_specifications") ? specRows() : [];
       if (specifications.some((row) => !row.label || !row.value)) {
         setStatus(result, "Enter both a name and a value for each specification.");
         return;
       }
-      const sheetOn = form.specification_enabled.checked;
+      const sheetOn = can("products.manage_specification_sheets") && form.specification_enabled.checked;
       const hasSheetNow = sheet.configured && !sheet.remove;
       if (sheetOn && form.active.checked && !sheetWillHaveFile()) {
         setStatus(result, publishWarning);
@@ -1091,14 +1107,20 @@
         short_description: form.short_description.value,
         description: form.description.value,
         sku: form.sku.value,
-        price_rands: form.price_rands.value.trim(),
-        currency: "ZAR",
         active: form.active.checked,
         in_stock: form.in_stock.value !== "false",
-        specification_enabled: sheetOn && !enableAfterUpload,
-        specifications: specifications,
       };
-      if (!price) {
+      if (can("products.change_price")) {
+        body.price_rands = form.price_rands.value.trim();
+        body.currency = "ZAR";
+      }
+      if (can("products.manage_specifications")) {
+        body.specifications = specifications;
+      }
+      if (can("products.manage_specification_sheets")) {
+        body.specification_enabled = sheetOn && !enableAfterUpload;
+      }
+      if (can("products.change_price") && !price) {
         setStatus(result, "Enter a selling price greater than R0.00.");
         return;
       }

@@ -16,10 +16,11 @@
           <img class="brand-logo" src="../assets/images/omniprod-logo.png" width="899" height="132" alt="Omniprod">
         </a>
         <nav class="owner-portal__nav" aria-label="Owner">
-          <a href="orders.html">Orders</a>
-          <a href="products.html">Products</a>
-          <a href="carousel.html">Homepage carousel</a>
-          <a href="history.html">History</a>
+          <a href="orders.html" data-requires="orders.view dashboard.view">Orders</a>
+          <a href="products.html" data-requires="products.view">Products</a>
+          <a href="carousel.html" data-requires="carousel.view">Carousel</a>
+          <a href="history.html" data-requires="history.view">History</a>
+          <a href="users.html" data-requires="users.view">User Management</a>
           <button class="button button--secondary" type="button" data-auth-logout hidden>Sign out</button>
         </nav>
       </header>
@@ -30,6 +31,7 @@
       <button class="button button--secondary" type="button" data-order-retry hidden>Try again</button>
     </main>
     <script src="../js/config.js"></script>
+    <script src="../js/owner-access.js"></script>
     <script src="../js/owner-portal.js"></script>
   </body>
 </html>

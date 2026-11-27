@@ -85,6 +85,32 @@ def _create(order: str, enabled: str) -> dict:
     return response.json()
 
 
+def test_a_slide_image_between_one_and_five_megabytes_is_accepted(
+    monkeypatch, isolated_database_url: str, tmp_path
+) -> None:
+    _use_database(monkeypatch, isolated_database_url, str(tmp_path))
+    _owner(isolated_database_url)
+    _login()
+    image = b"\xff\xd8\xff" + (b"\x00" * (2 * 1024 * 1024))
+    accepted = client.post(
+        "/api/v1/admin/carousel",
+        data={"title": "Large banner", "message": "Still under five megabytes.", "display_order": "1", "enabled": "true"},
+        files={"image": ("banner.jpg", image, "image/jpeg")},
+        headers={"X-CSRF-Token": _cookie("autonovent_csrf")},
+    )
+    assert accepted.status_code == 201, accepted.text
+    assert accepted.json()["image_url"].startswith("/media/carousel/")
+    oversized = b"\xff\xd8\xff" + (b"\x00" * (5 * 1024 * 1024))
+    refused = client.post(
+        "/api/v1/admin/carousel",
+        data={"title": "Too large", "message": "Over the image limit.", "display_order": "2", "enabled": "true"},
+        files={"image": ("banner.jpg", oversized, "image/jpeg")},
+        headers={"X-CSRF-Token": _cookie("autonovent_csrf")},
+    )
+    assert refused.status_code == 422
+    assert "5 MB" in refused.json()["detail"]
+
+
 def test_carousel_management_requires_an_owner(monkeypatch, isolated_database_url: str, tmp_path) -> None:
     _use_database(monkeypatch, isolated_database_url, str(tmp_path))
     assert client.get("/api/v1/admin/carousel").status_code == 401

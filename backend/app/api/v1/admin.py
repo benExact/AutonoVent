@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.v1.auth import require_csrf, require_owner
+from app.api.v1.auth import demand, require_csrf, require_owner
 from app.core.config import get_settings
 from app.db.session import get_session
 from app.models.admin import AdminUser
@@ -122,9 +122,11 @@ def _view(product: Product, session: Session) -> ManagedProduct:
 
 @router.get("/products", response_model=ProductList)
 def products(
-    _principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
     session: Session = Depends(get_session),
 ) -> ProductList:
+    owner, _row = principal
+    demand(session, owner, "products.view")
     try:
         rows = list_products(session)
     except SQLAlchemyError:
@@ -139,6 +141,13 @@ def add_product(
     session: Session = Depends(get_session),
 ) -> ManagedProduct:
     owner, _row = principal
+    demand(session, owner, "products.create")
+    if body.unit_price_cents is not None or body.price_rands:
+        demand(session, owner, "products.change_price")
+    if body.specifications:
+        demand(session, owner, "products.manage_specifications")
+    if body.specification_enabled:
+        demand(session, owner, "products.manage_specification_sheets")
     try:
         product = create_product(session, body.stored(), owner.email)
         if body.specifications:
@@ -162,6 +171,15 @@ def edit_product(
     session: Session = Depends(get_session),
 ) -> ManagedProduct:
     owner, _row = principal
+    fields = set(body.model_fields_set)
+    if fields & {"unit_price_cents", "price_rands"}:
+        demand(session, owner, "products.change_price")
+    if "specifications" in fields:
+        demand(session, owner, "products.manage_specifications")
+    if "specification_enabled" in fields:
+        demand(session, owner, "products.manage_specification_sheets")
+    if not fields or fields - {"unit_price_cents", "price_rands", "specifications", "specification_enabled"}:
+        demand(session, owner, "products.edit")
     changes = body.stored()
     specs_sent = "specifications" in body.model_fields_set and body.specifications is not None
     if not changes and not specs_sent:
@@ -193,6 +211,7 @@ async def replace_product_image(
     session: Session = Depends(get_session),
 ) -> ManagedProduct:
     owner, _row = principal
+    demand(session, owner, "products.manage_images")
     data = await image.read(5 * 1024 * 1024 + 1)
     await image.close()
     directory = image_directory(get_settings())
@@ -224,9 +243,11 @@ async def replace_product_image(
 @router.get("/products/{product_id}/specification", response_model=SpecificationSheet)
 def product_specification(
     product_id: uuid.UUID,
-    _principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
     session: Session = Depends(get_session),
 ) -> SpecificationSheet:
+    owner, _row = principal
+    demand(session, owner, "products.view")
     try:
         product = _owned_product(session, product_id)
     except SQLAlchemyError:
@@ -237,9 +258,11 @@ def product_specification(
 @router.get("/products/{product_id}/specification/file")
 def preview_product_specification(
     product_id: uuid.UUID,
-    _principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
     session: Session = Depends(get_session),
 ) -> FileResponse:
+    owner, _row = principal
+    demand(session, owner, "products.view")
     try:
         product = _owned_product(session, product_id)
     except SQLAlchemyError:
@@ -266,6 +289,7 @@ async def upload_product_specification(
     session: Session = Depends(get_session),
 ) -> ManagedProduct:
     owner, _row = principal
+    demand(session, owner, "products.manage_specification_sheets")
     settings = get_settings()
     limit = max_specification_bytes(settings)
     data = await specification.read(limit + 1)
@@ -316,6 +340,7 @@ def delete_product_specification(
     session: Session = Depends(get_session),
 ) -> ManagedProduct:
     owner, _row = principal
+    demand(session, owner, "products.manage_specification_sheets")
     directory = specification_directory(get_settings())
     try:
         product = _owned_product(session, product_id)
@@ -356,7 +381,8 @@ async def add_product_image(
     principal: tuple[AdminUser, AdminSession] = Depends(require_csrf),
     session: Session = Depends(get_session),
 ) -> ManagedProduct:
-    _owner, _row = principal
+    owner, _row = principal
+    demand(session, owner, "products.manage_images")
     data = await image.read(5 * 1024 * 1024 + 1)
     await image.close()
     directory = image_directory(get_settings())
@@ -382,7 +408,8 @@ async def replace_gallery_image(
     principal: tuple[AdminUser, AdminSession] = Depends(require_csrf),
     session: Session = Depends(get_session),
 ) -> ManagedProduct:
-    _owner, _row = principal
+    owner, _row = principal
+    demand(session, owner, "products.manage_images")
     data = await image.read(5 * 1024 * 1024 + 1)
     await image.close()
     directory = image_directory(get_settings())
@@ -407,7 +434,8 @@ def delete_gallery_image(
     principal: tuple[AdminUser, AdminSession] = Depends(require_csrf),
     session: Session = Depends(get_session),
 ) -> ManagedProduct:
-    _owner, _row = principal
+    owner, _row = principal
+    demand(session, owner, "products.manage_images")
     directory = image_directory(get_settings())
     try:
         product = _owned_product(session, product_id)
@@ -428,7 +456,8 @@ def order_gallery_images(
     principal: tuple[AdminUser, AdminSession] = Depends(require_csrf),
     session: Session = Depends(get_session),
 ) -> ManagedProduct:
-    _owner, _row = principal
+    owner, _row = principal
+    demand(session, owner, "products.manage_images")
     try:
         product = _owned_product(session, product_id)
         reorder_images(session, product, body.image_ids)
@@ -448,6 +477,7 @@ def remove_product(
     session: Session = Depends(get_session),
 ) -> Response:
     owner, _row = principal
+    demand(session, owner, "products.delete")
     try:
         delete_product_permanently(session, product_id, storage_roots(get_settings()), owner.email)
     except ProductNotFound as exc:
@@ -467,9 +497,13 @@ def audit_history(
     field: str = "",
     limit: int = Query(default=25),
     offset: int = Query(default=0),
-    _principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
     session: Session = Depends(get_session),
 ) -> AuditHistoryPage:
+    owner, _row = principal
+    demand(session, owner, "history.view")
+    if start_date or end_date or product.strip() or changed_by.strip() or field.strip():
+        demand(session, owner, "history.filter")
     try:
         page = search_audit_history(
             session,
@@ -491,9 +525,11 @@ def audit_history(
 @router.get("/products/{product_id}/audit", response_model=ProductAuditList)
 def product_audit(
     product_id: uuid.UUID,
-    _principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
     session: Session = Depends(get_session),
 ) -> ProductAuditList:
+    owner, _row = principal
+    demand(session, owner, "products.view")
     try:
         events = list_audit_events(session, product_id)
     except ProductNotFound as exc:

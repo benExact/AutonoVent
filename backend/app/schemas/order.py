@@ -43,6 +43,16 @@ class OrderListResponse(BaseModel):
     offset: int
 
 
+class OrderNoteView(BaseModel):
+    author: str
+    body: str
+    created_at: datetime
+
+
+class OrderNoteWrite(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+
+
 class OrderDetail(OrderListItem):
     customer_phone: str | None
     subtotal_cents: int
@@ -66,6 +76,8 @@ class OrderDetail(OrderListItem):
     items: list[OrderItemView]
     status_events: list[StatusEventView]
     allowed_fulfilment_statuses: list[str]
+    notes: list[OrderNoteView] = Field(default_factory=list)
+    can_add_notes: bool = False
 
 
 class OrderSummary(BaseModel):

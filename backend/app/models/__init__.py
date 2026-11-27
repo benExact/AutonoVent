@@ -1,5 +1,6 @@
 """Import models so Alembic can see the metadata."""
 
+from app.models.access import AccessAuditEvent, AccountInvitation, OrderNote, UserPermission
 from app.models.admin import AdminUser
 from app.models.carousel import CarouselSlide
 from app.models.email_notification import EmailNotification
@@ -12,7 +13,11 @@ from app.models.product import Product, ProductImage, ProductSlugAlias, ProductS
 from app.models.shipment import Shipment
 
 __all__ = [
+    "AccessAuditEvent",
+    "AccountInvitation",
     "AdminUser",
+    "OrderNote",
+    "UserPermission",
     "CarouselSlide",
     "EmailNotification",
     "FileCleanup",

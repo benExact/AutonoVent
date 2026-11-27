@@ -6,7 +6,9 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.auth.access import record_event
 from app.auth.passwords import hash_password, verify_missing_owner, verify_password
+from app.auth.permissions import ACTIVE_ROLES
 from app.auth.tokens import hashes_match, new_token, token_hash
 from app.core.config import Settings
 from app.models.admin import AdminUser
@@ -35,7 +37,15 @@ def create_initial_owner(session: Session, email: str, password: str) -> AdminUs
             taken = session.scalar(select(AdminUser.id).where(AdminUser.email == normalized))
             if taken is not None:
                 raise OwnerExistsError("An owner with that email already exists.")
-            owner = AdminUser(email=normalized, password_hash=hash_password(password), role="owner")
+            existing_primary = session.scalar(select(AdminUser.id).where(AdminUser.role == "primary_owner"))
+            role = "owner" if existing_primary else "primary_owner"
+            owner = AdminUser(
+                email=normalized,
+                password_hash=hash_password(password),
+                role=role,
+                first_name="Owner",
+                last_name="",
+            )
             session.add(owner)
             session.flush()
             owner_id = owner.id
@@ -77,7 +87,7 @@ def login_owner(
         if _attempt_limit_reached(session, settings, subject, source_digest, window_start):
             raise LoginLimited()
         owner = session.scalar(select(AdminUser).where(AdminUser.email == _email_or_blank(email)))
-        if owner is None or owner.disabled_at is not None or owner.role != "owner":
+        if owner is None or owner.disabled_at is not None or not owner.password_hash or owner.role not in ACTIVE_ROLES:
             verify_missing_owner(password)
             accepted = False
         else:
@@ -85,6 +95,8 @@ def login_owner(
         if not accepted:
             session.add(LoginAttempt(subject_hash=subject, source_hash=source_digest, attempted_at=now))
             return None
+        owner.last_login_at = now
+        record_event(session, actor=owner, subject=owner, action="login")
         if previous_session_token:
             previous = session.scalar(
                 select(AdminSession).where(AdminSession.token_hash == token_hash(previous_session_token))
@@ -117,7 +129,7 @@ def resolve_owner(session: Session, settings: Settings, raw_session_token: str |
                 row.revoked_at = now
             return None
         owner = session.get(AdminUser, row.admin_user_id)
-        if owner is None or owner.disabled_at is not None or owner.role != "owner":
+        if owner is None or owner.disabled_at is not None or not owner.password_hash or owner.role not in ACTIVE_ROLES:
             row.revoked_at = now
             return None
         row.last_seen_at = now

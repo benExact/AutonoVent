@@ -92,7 +92,7 @@ def test_owner_can_log_in_and_read_only_safe_profile(monkeypatch, isolated_datab
 
     logged_in = _login()
     assert logged_in.status_code == 200
-    assert logged_in.json() == {"email": EMAIL, "role": "owner"}
+    assert logged_in.json() == {"email": EMAIL, "role": "primary_owner"}
     assert "password" not in logged_in.text.lower()
     session_cookie = _set_cookie(logged_in, "autonovent_session")
     csrf_cookie = _set_cookie(logged_in, "autonovent_csrf")
@@ -288,7 +288,7 @@ def test_production_provision_adds_another_owner(monkeypatch, isolated_database_
         owners = session.scalars(select(AdminUser).order_by(AdminUser.email)).all()
     engine.dispose()
     assert [owner.email for owner in owners] == [EMAIL, "second-fixture@example.com"]
-    assert {owner.role for owner in owners} == {"owner"}
+    assert {owner.role for owner in owners} == {"owner", "primary_owner"}
     assert all(PASSWORD not in owner.password_hash for owner in owners)
 
 
