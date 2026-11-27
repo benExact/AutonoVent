@@ -3,10 +3,11 @@
 Deploy the `production` branch from this PC to the DigitalOcean Droplet with one command:
 
 ```powershell
-python deploy.py
+cd C:\Projects\AutonoVent
+python deployment.py
 ```
 
-Run that from `C:\Projects\AutonoVent`. The script uses Windows OpenSSH. It does not contain database passwords, and it does not deploy uncommitted files from this PC. The Droplet pulls `origin/production` from GitHub.
+`python deploy.py` does the same thing. Run either command from the repository folder. The script prints `Starting Omniprod production deployment.` before it connects to the server. The script uses Windows OpenSSH. It does not contain database passwords, and it does not deploy uncommitted files from this PC. The Droplet pulls `origin/production` from GitHub.
 
 Do not run the script until the commit you want is already pushed to the `production` branch.
 
@@ -36,29 +37,27 @@ The database is DigitalOcean Managed PostgreSQL. The script reads `DATABASE_URL`
 
 No extra Python packages are required.
 
+## SSH login
+
+The Droplet accepts an SSH key. It does not accept an account password. A normal `ssh root@165.22.122.31` from this PC uses `C:\Users\ben\.ssh\id_ed25519`. The script does the same thing.
+
+When it asks for `SSH key passphrase:`, type the passphrase for that key. That is the prompt which says `Enter passphrase for key` during a manual login. Press Enter if the key has no passphrase. The passphrase is used for every stage in that run and is not saved.
+
 ## SSH key
 
-Generate a key on this PC if you do not already have one:
+The default key is used when `identity_file` is empty. To choose a different key:
 
 ```powershell
 ssh-keygen -t ed25519 -f $env:USERPROFILE\.ssh\id_ed25519
 ```
 
-Install the public key in `/root/.ssh/authorized_keys` on the Droplet, or in `~/.ssh/authorized_keys` for another user. Test it before the first deployment:
-
-```powershell
-ssh -o BatchMode=yes root@165.22.122.31
-```
-
-`BatchMode` must succeed without asking for a password. The deployment script refuses a password prompt.
-
-If the private key is not the default key, set:
+Install the public key in `/root/.ssh/authorized_keys` on the Droplet, or in `~/.ssh/authorized_keys` for another user. Then set:
 
 ```powershell
 $env:OMNIPROD_SSH_IDENTITY = "$env:USERPROFILE\.ssh\id_ed25519"
 ```
 
-Or put that path in the local configuration file below.
+Or put that path in `identity_file` in the local configuration file below. Leave `identity_file` empty to use the default key, the same way a manual `ssh root@165.22.122.31` login does.
 
 ## Local configuration
 
@@ -68,7 +67,7 @@ Copy the example and edit it on this PC only:
 copy deployment\deploy.example.json deployment\deploy.local.json
 ```
 
-`deployment/deploy.local.json` is ignored by Git. Do not put a database password in it. Useful values are `host`, `user`, and `identity_file`.
+`deployment/deploy.local.json` is ignored by Git. Do not put a database password or the SSH key passphrase in it. Useful values are `host`, `user`, and `identity_file`.
 
 Environment variables override the file:
 

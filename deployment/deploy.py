@@ -12,6 +12,8 @@ Run from the repository root:
 from __future__ import annotations
 
 import argparse
+import base64
+import getpass
 import json
 import os
 import re
@@ -19,6 +21,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -250,45 +253,150 @@ def default_config_path() -> Path | None:
     return None
 
 
-def ssh_argv(config: Config) -> list[str]:
+def ssh_argv(config: Config, remote_command: str = "true") -> list[str]:
+    """Use the same key login as a normal ssh command from this PC."""
     command = [
         "ssh",
         "-o",
-        "BatchMode=yes",
-        "-o",
         "StrictHostKeyChecking=accept-new",
-        "-o",
-        "ConnectTimeout=20",
     ]
     if config.identity_file:
-        command.extend(["-i", config.identity_file])
+        command.extend(["-o", "IdentitiesOnly=yes", "-i", config.identity_file])
     command.append(f"{config.user}@{config.host}")
-    command.extend(["bash", "-s"])
+    # The server shell receives this whole line. Quote the command so the pipe
+    # stays inside bash -lc instead of being split before printf runs.
+    command.extend(["bash", "-lc", shlex.quote(remote_command)])
     return command
 
 
+def remote_command(script: str) -> str:
+    """Send a multiline script without using stdin, which SSH needs for the password prompt."""
+    payload = base64.b64encode(script.encode()).decode("ascii")
+    return f"printf %s {shlex.quote(payload)} | base64 -d | bash -s"
+
+
+_ASKPASS_SOURCE = """
+using System;
+class OmniprodAskpass {
+    static void Main() {
+        string value = Environment.GetEnvironmentVariable("OMNIPROD_SSH_PASSPHRASE");
+        Console.Out.Write(value ?? "");
+    }
+}
+"""
+
+
+class KeyPassphrase:
+    """Give OpenSSH the key passphrase without putting it on the command line."""
+
+    def __init__(self, passphrase: str):
+        self.passphrase = passphrase
+        self.directory = Path(tempfile.mkdtemp(prefix="omniprod-ssh-"))
+        executable = self.directory / "askpass.exe"
+        source = self.directory / "askpass.cs"
+        source.write_text(_ASKPASS_SOURCE, encoding="utf-8")
+        compiler = _csharp_compiler()
+        if compiler is None:
+            shutil.rmtree(self.directory, ignore_errors=True)
+            raise DeploymentError("SSH connectivity", "Windows could not prepare the key passphrase prompt.")
+        compiled = subprocess.run(
+            [str(compiler), "/nologo", "/t:exe", f"/out:{executable}", str(source)],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+        source.unlink(missing_ok=True)
+        if compiled.returncode != 0 or not executable.is_file():
+            shutil.rmtree(self.directory, ignore_errors=True)
+            raise DeploymentError("SSH connectivity", "Windows could not prepare the key passphrase prompt.")
+        self.executable = executable
+
+    def environ(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env["OMNIPROD_SSH_PASSPHRASE"] = self.passphrase
+        env["SSH_ASKPASS"] = str(self.executable)
+        env["SSH_ASKPASS_REQUIRE"] = "force"
+        env["DISPLAY"] = "omniprod:0"
+        return env
+
+    def hide(self, text: str) -> str:
+        if self.passphrase:
+            text = text.replace(self.passphrase, "[redacted]")
+        return text
+
+    def close(self) -> None:
+        self.passphrase = ""
+        shutil.rmtree(self.directory, ignore_errors=True)
+
+
+def _csharp_compiler() -> Path | None:
+    windows = os.environ.get("WINDIR", r"C:\Windows")
+    for relative in (
+        r"Microsoft.NET\Framework64\v4.0.30319\csc.exe",
+        r"Microsoft.NET\Framework\v4.0.30319\csc.exe",
+    ):
+        candidate = Path(windows) / relative
+        if candidate.is_file():
+            return candidate
+    return None
+
+
 class SshTransport:
-    """Run a bash script on the Droplet. The script arrives on stdin, not in argv."""
+    """Log in with the same SSH key a manual ssh command uses on this PC."""
 
     def __init__(self, config: Config):
         self.config = config
+        self._prompt: KeyPassphrase | None = None
+        self._ready = False
+
+    def close(self) -> None:
+        if self._prompt is not None:
+            self._prompt.close()
+            self._prompt = None
+
+    def _prepare(self) -> None:
+        if self._ready:
+            return
+        self._ready = True
+        print(
+            f"Connecting to {self.config.user}@{self.config.host}. "
+            "This server accepts an SSH key, not an account password. "
+            "Enter the passphrase for that key. Press Enter if the key has no passphrase.",
+            flush=True,
+        )
+        try:
+            passphrase = getpass.getpass("SSH key passphrase: ")
+        except Exception:
+            passphrase = ""
+        if passphrase:
+            self._prompt = KeyPassphrase(passphrase)
 
     def run(self, step: str, script: str, timeout: int) -> CommandResult:
-        del step
+        self._prepare()
+        print(f"{step}...", flush=True)
+        env = self._prompt.environ() if self._prompt is not None else None
         try:
             completed = subprocess.run(
-                ssh_argv(self.config),
-                input=script,
+                ssh_argv(self.config, remote_command(script)),
+                stdin=None,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE if env is not None else None,
                 text=True,
-                capture_output=True,
-                timeout=timeout,
+                timeout=max(timeout, 180),
                 check=False,
+                env=env,
             )
         except subprocess.TimeoutExpired as exc:
             raise DeploymentError(step, f"The remote command timed out after {timeout} seconds.") from exc
         except OSError as exc:
             raise DeploymentError(step, f"SSH could not be started: {exc}") from exc
-        return CommandResult(completed.returncode, completed.stdout, completed.stderr)
+        stdout = completed.stdout or ""
+        stderr = completed.stderr or ""
+        if self._prompt is not None:
+            stdout = self._prompt.hide(stdout)
+            stderr = self._prompt.hide(stderr)
+        return CommandResult(completed.returncode, stdout, stderr)
 
 
 def _quote(value: str) -> str:
@@ -317,6 +425,15 @@ def _header(config: Config) -> str:
             f"HEALTH_ATTEMPTS={int(config.health_attempts)}",
             f"HEALTH_DELAY={int(config.health_delay_seconds)}",
             "cd \"$PROJECT\"",
+            "server_changes() {",
+            "  git status --porcelain -uall | while IFS= read -r line; do",
+            "    path=${line#???}",
+            "    case \"$path\" in",
+            "      docker-compose.production.yml) ;;",
+            "      *) printf '%s\\n' \"$line\" ;;",
+            "    esac",
+            "  done",
+            "}",
             "",
         ]
     )
@@ -363,7 +480,7 @@ import pathlib, sys
 text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8", errors="replace")
 missing = [item for item in sys.argv[2:] if item not in text]
 if missing:
-    print("OMNIPROD_ERROR=Compose file is missing required production settings.")
+    print("OMNIPROD_ERROR=Compose file is missing required production settings: " + ", ".join(missing))
     sys.exit(30)
 print("OMNIPROD_COMPOSE=ok")
 PY
@@ -373,10 +490,13 @@ if [[ "$current" != "$BRANCH" ]]; then
   echo OMNIPROD_ERROR="The server checkout is not on the production branch."
   exit 41
 fi
-if [[ -n "$(git status --porcelain)" ]]; then
+dirty=$(server_changes)
+if [[ -n "$dirty" ]]; then
   echo OMNIPROD_DIRTY=1
-  git status --porcelain
-  echo OMNIPROD_ERROR="The server checkout has uncommitted changes."
+  echo "OMNIPROD_ERROR<<EOF"
+  echo "The server checkout has uncommitted changes."
+  printf '%s\n' "$dirty"
+  echo EOF
   exit 40
 fi
 echo OMNIPROD_DIRTY=0
@@ -423,11 +543,14 @@ echo OMNIPROD_DATABASE=ok
 
 
 def script_git(config: Config) -> str:
-    return _header(config) + """
-if [[ -n "$(git status --porcelain)" ]]; then
+    return _header(config) + f"""
+dirty=$(server_changes)
+if [[ -n "$dirty" ]]; then
   echo OMNIPROD_DIRTY=1
-  git status --porcelain
-  echo OMNIPROD_ERROR="The server checkout has uncommitted changes."
+  echo "OMNIPROD_ERROR<<EOF"
+  echo "The server checkout has uncommitted changes."
+  printf '%s\n' "$dirty"
+  echo EOF
   exit 40
 fi
 previous=$(git rev-parse --verify HEAD)
@@ -653,8 +776,12 @@ def script_rollback(config: Config, commit: str) -> str:
         raise DeploymentError("rollback", "The rollback commit is not a Git commit id.")
     return _header(config) + f"""
 COMMIT={_quote(commit)}
-if [[ -n "$(git status --porcelain)" ]]; then
-  echo OMNIPROD_ERROR="Rollback refused because the checkout has uncommitted changes."
+dirty=$(server_changes)
+if [[ -n "$dirty" ]]; then
+  echo "OMNIPROD_ERROR<<EOF"
+  echo "Rollback refused because the checkout has uncommitted changes."
+  printf '%s\n' "$dirty"
+  echo EOF
   exit 40
 fi
 git cat-file -e "$COMMIT^{{commit}}"
@@ -719,6 +846,12 @@ class Deployer:
         fields = parse_fields(result.stdout)
         if result.returncode != 0:
             message = fields.get("ERROR") or output or f"Remote step {step} failed."
+            if "Permission denied (publickey)" in output:
+                message = (
+                    "The server only accepts an SSH key. "
+                    "Use the passphrase for the key that works with a normal ssh login. "
+                    + message
+                )
             raise DeploymentError(step, redact(message))
         return fields
 
@@ -888,6 +1021,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    print("Starting Omniprod production deployment.", flush=True)
     color = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
     deployer: Deployer | None = None
     try:
@@ -895,22 +1029,29 @@ def main(argv: list[str] | None = None) -> int:
             raise DeploymentError("rollback", "Pass a 7 to 40 character Git commit id.")
         config_path = Path(args.config) if args.config else default_config_path()
         config = load_config(config_path, args.host)
-        deployer = Deployer(config, SshTransport(config), color=color)
-        code = deployer.execute(
-            dry_run=args.dry_run,
-            skip_frontend=args.skip_frontend,
-            skip_migrations=args.skip_migrations,
-            rollback_code=args.rollback_code or "",
-        )
+        transport = SshTransport(config)
+        try:
+            deployer = Deployer(config, transport, color=color)
+            code = deployer.execute(
+                dry_run=args.dry_run,
+                skip_frontend=args.skip_frontend,
+                skip_migrations=args.skip_migrations,
+                rollback_code=args.rollback_code or "",
+            )
+        finally:
+            transport.close()
     except DeploymentError as exc:
         report = deployer.report if deployer is not None else Report(host=args.host or DEFAULT_HOST, domain=DOMAIN)
         report.mark(exc.stage, "FAILED", redact(exc.message))
-        print(report.render(color=color))
-        print(redact(str(exc)), file=sys.stderr)
+        print(report.render(color=color), flush=True)
+        print(redact(str(exc)), file=sys.stderr, flush=True)
+        return 1
+    except Exception as exc:
+        print(f"Deployment stopped before it could finish: {exc}", file=sys.stderr, flush=True)
         return 1
     warning = local_repository_warning()
     if warning:
         print(warning)
         print()
-    print(deployer.report.render(color=color))
+    print(deployer.report.render(color=color), flush=True)
     return code

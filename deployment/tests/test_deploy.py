@@ -223,11 +223,27 @@ class DeploymentTests(unittest.TestCase):
         self.assertEqual(COMPOSE_FILE, "docker-compose.production.yml")
 
     def test_ssh_command_is_not_a_shell_string(self):
-        command = ssh_argv(config())
+        command = ssh_argv(config(), "echo hi")
         self.assertIsInstance(command, list)
-        self.assertIn("BatchMode=yes", command)
-        self.assertTrue(any(part.endswith("@165.22.122.31") for part in command))
-        self.assertEqual(command[-2:], ["bash", "-s"])
+        self.assertNotIn("BatchMode=yes", command)
+        self.assertNotIn("PubkeyAuthentication=no", command)
+        self.assertNotIn("s3cret-passphrase", command)
+        self.assertEqual(command[:3], ["ssh", "-o", "StrictHostKeyChecking=accept-new"])
+        self.assertIn("root@165.22.122.31", command)
+        self.assertEqual(command[-3:], ["bash", "-lc", "'echo hi'"])
+
+    def test_remote_script_does_not_use_stdin(self):
+        import shlex
+
+        from deployment.deploy import remote_command
+
+        script = remote_command("echo ready\n")
+        self.assertNotIn("\n", script)
+        self.assertIn("base64 -d", script)
+        self.assertNotIn("ready", script)
+        parsed = shlex.split(" ".join(ssh_argv(config(), script)[-3:]))
+        self.assertEqual(parsed[:2], ["bash", "-lc"])
+        self.assertEqual(parsed[2], script)
 
     def test_help_and_dry_run_entrypoint(self):
         stdout = io.StringIO()
