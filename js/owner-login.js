@@ -53,7 +53,7 @@
       )
       .then(async (response) => {
         const body = await response.json().catch(() => ({}));
-        if (response.status === 200 && body.role === "owner") {
+        if (response.status === 200 && (body.role === "primary_owner" || body.role === "owner" || body.role === "worker")) {
           window.location.assign("orders.html");
           return;
         }

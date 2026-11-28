@@ -429,7 +429,7 @@ def _header(config: Config) -> str:
             "  git status --porcelain -uall | while IFS= read -r line; do",
             "    path=${line#???}",
             "    case \"$path\" in",
-            "      docker-compose.production.yml) ;;",
+            "      docker-compose.production.yml|backend/Dockerfile) ;;",
             "      *) printf '%s\\n' \"$line\" ;;",
             "    esac",
             "  done",
