@@ -33,32 +33,52 @@
         <p class="form-status" role="status" data-users-status>Loading users.</p>
         <div class="history-table-wrap" data-users-table></div>
       </section>
-      <section class="owner-product-panel" data-user-panel hidden aria-labelledby="user-form-heading">
+      <section class="owner-product-panel user-panel" data-user-panel hidden aria-labelledby="user-form-heading">
         <h2 id="user-form-heading" data-user-form-heading>Add user</h2>
-        <form class="enquiry-form" data-user-form>
-          <div class="field">
-            <label for="user-first-name">First name</label>
-            <input id="user-first-name" name="first_name" type="text" maxlength="80" required>
+        <form class="enquiry-form user-form" data-user-form>
+          <div class="user-form__identity">
+            <div class="user-form__grid">
+              <div class="field">
+                <label for="user-first-name">First name</label>
+                <input id="user-first-name" name="first_name" type="text" maxlength="80" required autocomplete="given-name">
+              </div>
+              <div class="field">
+                <label for="user-last-name">Last name</label>
+                <input id="user-last-name" name="last_name" type="text" maxlength="80" required autocomplete="family-name">
+              </div>
+              <div class="field">
+                <label for="user-email">Email address</label>
+                <input id="user-email" name="email" type="email" maxlength="254" required autocomplete="email">
+              </div>
+              <div class="field">
+                <label for="user-role">Role</label>
+                <select id="user-role" name="role">
+                  <option value="worker">Worker</option>
+                  <option value="owner">Owner</option>
+                </select>
+                <p class="field-note" data-user-role-note></p>
+              </div>
+              <div class="field" data-user-status-field hidden>
+                <span class="user-form__label" id="user-status-label">Account status</span>
+                <p class="user-status" data-user-status aria-labelledby="user-status-label"></p>
+              </div>
+            </div>
           </div>
-          <div class="field">
-            <label for="user-last-name">Last name</label>
-            <input id="user-last-name" name="last_name" type="text" maxlength="80" required>
-          </div>
-          <div class="field">
-            <label for="user-email">Email address</label>
-            <input id="user-email" name="email" type="email" maxlength="254" required>
-          </div>
-          <div class="field">
-            <label for="user-role">Role</label>
-            <select id="user-role" name="role">
-              <option value="worker">Worker</option>
-              <option value="owner">Owner</option>
-            </select>
-          </div>
-          <p data-permission-count>0 permissions selected</p>
-          <div data-permission-groups></div>
-          <div class="button-row">
-            <button class="button button--primary" type="submit" data-user-save>Save</button>
+          <section class="permission-summary" aria-labelledby="permission-heading">
+            <div class="permission-summary__copy">
+              <h3 id="permission-heading">Permissions</h3>
+              <p>Control what this user can view and manage. Selecting an action also selects the permissions it depends on.</p>
+            </div>
+            <div class="permission-summary__meter">
+              <p data-permission-count>0 of 0 permissions selected</p>
+              <div class="permission-meter" data-permission-progress role="progressbar" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-labelledby="permission-heading">
+                <span data-permission-meter></span>
+              </div>
+            </div>
+          </section>
+          <div class="permission-cards" data-permission-groups></div>
+          <div class="user-form__actions">
+            <button class="button button--primary" type="submit" data-user-save>Save user</button>
             <button class="button button--secondary" type="button" data-user-cancel>Cancel</button>
           </div>
           <p class="form-status" role="status" data-user-save-status></p>

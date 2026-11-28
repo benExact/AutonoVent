@@ -10,6 +10,7 @@
   const endpoint = base.replace(/\/$/, "");
   let catalogue = [];
   let editingId = "";
+  let creating = false;
   let defaults = { owner: [], worker: [] };
 
   function can(key) {
@@ -55,36 +56,132 @@
     });
   }
 
+  function permissionTotal() {
+    return catalogue.reduce(function (sum, group) {
+      return sum + group.permissions.length;
+    }, 0);
+  }
+
+  function permissionLabel(key) {
+    let label = "";
+    catalogue.forEach(function (group) {
+      group.permissions.forEach(function (item) {
+        if (item.key === key) label = item.label;
+      });
+    });
+    return label;
+  }
+
   function updateCount() {
+    const selected = selectedKeys().length;
+    const total = permissionTotal();
     const node = document.querySelector("[data-permission-count]");
-    if (node) {
-      node.textContent = selectedKeys().length + " permissions selected";
+    const summary = selected + " of " + total + " permissions selected";
+    if (node) node.textContent = summary;
+    const progress = document.querySelector("[data-permission-progress]");
+    if (progress) {
+      progress.setAttribute("aria-valuemax", String(total));
+      progress.setAttribute("aria-valuenow", String(selected));
+      progress.setAttribute("aria-valuetext", summary);
     }
+    const meter = document.querySelector("[data-permission-meter]");
+    if (meter) {
+      meter.style.width = (total === 0 ? 0 : (selected / total) * 100) + "%";
+    }
+    document.querySelectorAll("[data-permission-card]").forEach(function (card) {
+      const boxes = card.querySelectorAll("[data-permission-key]");
+      const on = card.querySelectorAll("[data-permission-key]:checked").length;
+      const count = card.querySelector("[data-permission-group-count]");
+      if (count) count.textContent = on + " of " + boxes.length;
+    });
+  }
+
+  function describeRole() {
+    const note = document.querySelector("[data-user-role-note]");
+    if (!note) return;
+    if (!creating) {
+      note.textContent = "";
+      return;
+    }
+    const role = document.querySelector("[data-user-form]").role.value;
+    note.textContent = role === "owner"
+      ? "Starts with the standard owner permissions. Adding owners and assigning permissions stay off unless you select them."
+      : "Starts with no permissions. Select only what this person needs.";
+  }
+
+  function showStatus(user) {
+    const field = document.querySelector("[data-user-status-field]");
+    const node = document.querySelector("[data-user-status]");
+    if (!field || !node) return;
+    if (!user) {
+      field.hidden = true;
+      node.textContent = "";
+      return;
+    }
+    field.hidden = false;
+    node.textContent = statusText(user.status);
+  }
+
+  function saveLabel() {
+    const button = document.querySelector("[data-user-save]");
+    if (button) button.textContent = editingId ? "Save changes" : "Save user";
   }
 
   function renderGroups(selected) {
     const host = document.querySelector("[data-permission-groups]");
     host.replaceChildren();
-    catalogue.forEach(function (group) {
-      const details = document.createElement("details");
-      details.className = "permission-group";
-      details.open = true;
-      const summary = document.createElement("summary");
-      summary.textContent = group.name;
-      const tools = document.createElement("div");
-      tools.className = "button-row";
+    const anyPartial = catalogue.some(function (group) {
+      const chosen = group.permissions.filter(function (item) {
+        return selected.indexOf(item.key) !== -1;
+      }).length;
+      return chosen > 0 && chosen < group.permissions.length;
+    });
+    catalogue.forEach(function (group, index) {
+      const chosen = group.permissions.filter(function (item) {
+        return selected.indexOf(item.key) !== -1;
+      }).length;
+      const open = (chosen > 0 && chosen < group.permissions.length) || (!anyPartial && index === 0);
+      const card = document.createElement("section");
+      card.className = "permission-card" + (open ? " is-open" : "");
+      card.setAttribute("data-permission-card", "");
+      const header = document.createElement("div");
+      header.className = "permission-card__header";
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "permission-card__toggle";
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      const title = document.createElement("span");
+      title.className = "permission-card__title";
+      title.textContent = group.name;
+      const count = document.createElement("span");
+      count.className = "permission-card__count";
+      count.setAttribute("data-permission-group-count", "");
+      const chevron = document.createElement("span");
+      chevron.className = "permission-card__chevron";
+      chevron.setAttribute("aria-hidden", "true");
+      toggle.append(title, count, chevron);
+      const actions = document.createElement("div");
+      actions.className = "permission-card__actions";
       const all = document.createElement("button");
       all.type = "button";
-      all.className = "button button--secondary";
+      all.className = "permission-card__action";
       all.textContent = "Select all";
+      all.setAttribute("data-permission-action", "");
       const none = document.createElement("button");
       none.type = "button";
-      none.className = "button button--secondary";
+      none.className = "permission-card__action";
       none.textContent = "Clear";
+      none.setAttribute("data-permission-action", "");
+      const body = document.createElement("div");
+      body.className = "permission-card__body";
+      body.id = "permission-group-" + index;
+      toggle.setAttribute("aria-controls", body.id);
       const list = document.createElement("div");
+      list.className = "permission-card__list";
+      list.inert = !open;
       group.permissions.forEach(function (item) {
         const label = document.createElement("label");
-        label.className = "permission-choice permission-choice--" + item.kind;
+        label.className = "permission-choice";
         const box = document.createElement("input");
         box.type = "checkbox";
         box.value = item.key;
@@ -99,12 +196,26 @@
           }
           updateCount();
         });
+        const copy = document.createElement("span");
+        copy.className = "permission-choice__copy";
         const name = document.createElement("span");
+        name.className = "permission-choice__name";
         name.textContent = item.label;
-        const kind = document.createElement("small");
-        kind.textContent = item.kind === "change" ? "Change" : "View";
-        label.append(box, name, kind);
+        copy.append(name);
+        if (item.requires && item.requires.length) {
+          const hint = document.createElement("small");
+          hint.className = "permission-choice__hint";
+          hint.textContent = "Requires " + item.requires.map(permissionLabel).filter(Boolean).join(", ");
+          copy.append(hint);
+        }
+        label.append(box, copy);
         list.append(label);
+      });
+      toggle.addEventListener("click", function () {
+        const next = !card.classList.contains("is-open");
+        card.classList.toggle("is-open", next);
+        toggle.setAttribute("aria-expanded", next ? "true" : "false");
+        list.inert = !next;
       });
       all.addEventListener("click", function () {
         list.querySelectorAll("input").forEach(function (box) { box.checked = true; });
@@ -114,9 +225,11 @@
         list.querySelectorAll("input").forEach(function (box) { box.checked = false; });
         updateCount();
       });
-      tools.append(all, none);
-      details.append(summary, tools, list);
-      host.append(details);
+      actions.append(all, none);
+      header.append(toggle, actions);
+      body.append(list);
+      card.append(header, body);
+      host.append(card);
     });
     updateCount();
   }
@@ -233,6 +346,7 @@
   }
 
   function openUser(user, readonly) {
+    creating = false;
     editingId = readonly ? "" : user.id;
     document.querySelector("[data-user-form-heading]").textContent = readonly ? "View user" : "Edit user";
     const form = document.querySelector("[data-user-form]");
@@ -242,9 +356,16 @@
     form.role.value = user.role === "owner" ? "owner" : "worker";
     form.role.disabled = user.locked || readonly || !can("users.create_owner");
     renderGroups(user.permissions || []);
-    document.querySelectorAll("[data-permission-key]").forEach(function (box) { box.disabled = readonly || user.locked; });
+    const locked = readonly || user.locked;
+    document.querySelectorAll("[data-permission-key], [data-permission-action]").forEach(function (control) {
+      control.disabled = locked;
+    });
+    showStatus(user);
+    describeRole();
+    saveLabel();
+    document.querySelector("[data-user-save-status]").textContent = "";
     document.querySelector("[data-user-panel]").hidden = false;
-    document.querySelector("[data-user-save]").hidden = readonly || user.locked;
+    document.querySelector("[data-user-save]").hidden = locked;
   }
 
   function changeStatus(user) {
@@ -296,18 +417,24 @@
   }
 
   document.querySelector("[data-user-add]").addEventListener("click", function () {
+    creating = true;
     editingId = "";
     const form = document.querySelector("[data-user-form]");
     form.reset();
     document.querySelector("[data-user-form-heading]").textContent = "Add user";
     document.querySelector("[data-user-panel]").hidden = false;
     document.querySelector("[data-user-save]").hidden = false;
+    document.querySelector("[data-user-save-status]").textContent = "";
+    showStatus(null);
+    saveLabel();
+    describeRole();
     renderGroups(form.role.value === "owner" ? defaults.owner : defaults.worker);
   });
   document.querySelector("[data-user-cancel]").addEventListener("click", function () {
     document.querySelector("[data-user-panel]").hidden = true;
   });
   document.querySelector("[data-user-form]").role.addEventListener("change", function (event) {
+    describeRole();
     if (!editingId) {
       renderGroups(event.target.value === "owner" ? defaults.owner : defaults.worker);
     }
