@@ -3998,6 +3998,43 @@ body.photo-lightbox-open {
   }
 }
 
+.email-template textarea {
+  min-height: 8rem;
+}
+
+.email-template .switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin-bottom: var(--space-md);
+  color: var(--color-offwhite);
+  cursor: pointer;
+}
+
+.email-template .switch input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  opacity: 0;
+}
+
+[data-preview-frame] {
+  width: 100%;
+  min-height: 22rem;
+  margin-top: var(--space-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-charcoal);
+}
+
+.owner-mail-list {
+  display: grid;
+  gap: var(--space-md);
+  margin-top: var(--space-md);
+}
+
 .owner-users td .button {
   margin: 0 var(--space-2xs) var(--space-2xs) 0;
 }

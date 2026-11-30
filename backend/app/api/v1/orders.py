@@ -14,9 +14,13 @@ from app.models.access import OrderNote
 from app.db.session import get_session
 from app.models.admin import AdminUser
 from app.models.auth import AdminSession
+from app.models.email_notification import EmailNotification
 from app.models.order import Order
 from app.models.payment import Payment
 from app.orders.pdf import document_filename, render_order_pdf
+from app.core.config import get_settings
+from app.notifications.compose import DEFAULTS, TemplateError
+from app.notifications.service import retry_notification
 from app.orders.service import (
     OrderValidationError,
     allowed_fulfilment_statuses,
@@ -257,3 +261,62 @@ def add_note(
     if order is None:
         raise HTTPException(status_code=404, detail="The order does not exist.")
     return _detail(session, order, effective_permissions(session, owner))
+
+
+def _notification_view(row: EmailNotification) -> dict:
+    label = DEFAULTS.get(row.template_key or "", {}).get("label", row.kind.replace("_", " "))
+    limit = get_settings().email_max_attempts
+    return {
+        "id": row.id,
+        "template_key": row.template_key,
+        "label": label,
+        "recipient": row.recipient,
+        "subject": row.subject,
+        "status": row.status,
+        "attempt_count": row.attempt_count,
+        "max_attempts": limit,
+        "last_error": row.last_error,
+        "created_at": row.created_at,
+        "accepted_at": row.accepted_at,
+        "can_retry": row.status != "accepted",
+    }
+
+
+@router.get("/orders/{order_id}/notifications")
+def list_order_notifications(
+    order_id: uuid.UUID,
+    principal: tuple[AdminUser, AdminSession] = Depends(require_owner),
+    session: Session = Depends(get_session),
+) -> dict:
+    owner, _row = principal
+    demand(session, owner, "email_notifications.view")
+    order = get_order(session, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="The order does not exist.")
+    rows = session.scalars(
+        select(EmailNotification)
+        .where(EmailNotification.order_id == order.id)
+        .order_by(EmailNotification.created_at, EmailNotification.id)
+    ).all()
+    return {"notifications": [_notification_view(row) for row in rows]}
+
+
+@router.post("/orders/{order_id}/notifications/{notification_id}/retry")
+def retry_order_notification(
+    order_id: uuid.UUID,
+    notification_id: uuid.UUID,
+    principal: tuple[AdminUser, AdminSession] = Depends(require_csrf),
+    session: Session = Depends(get_session),
+) -> dict:
+    owner, _row = principal
+    demand(session, owner, "email_notifications.edit")
+    order = get_order(session, order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="The order does not exist.")
+    try:
+        row = retry_notification(session, order, notification_id)
+    except TemplateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    except SQLAlchemyError:
+        raise HTTPException(status_code=503, detail=UNAVAILABLE) from None
+    return _notification_view(row)

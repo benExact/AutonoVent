@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Omniprod | Configuration</title>
+    <meta name="robots" content="noindex, nofollow">
+    <link rel="icon" href="../favicon.ico" sizes="16x16">
+    <link rel="stylesheet" href="../css/styles.css">
+  </head>
+  <body>
+    <a class="skip-link" href="#owner-settings">Skip to configuration</a>
+    <main class="owner-portal" id="owner-settings">
+      <header class="owner-portal__bar">
+        <a class="brand" href="../index.html" aria-label="Omniprod">
+          <img class="brand-logo" src="../assets/images/omniprod-logo.png" width="899" height="132" alt="Omniprod">
+        </a>
+        <nav class="owner-portal__nav" aria-label="Owner">
+          <a href="orders.html" data-requires="orders.view dashboard.view">Orders</a>
+          <a href="products.html" data-requires="products.view">Products</a>
+          <a href="carousel.html" data-requires="carousel.view">Carousel</a>
+          <a href="history.html" data-requires="history.view">History</a>
+          <a href="settings.html" aria-current="page" data-requires="settings.view email_notifications.view">Configuration</a>
+          <a href="users.html" data-requires="users.view">User Management</a>
+          <button class="button button--secondary" type="button" data-auth-logout hidden>Sign out</button>
+        </nav>
+      </header>
+      <p class="form-status" role="status" data-auth-status></p>
+      <section class="owner-list" data-email-settings hidden aria-labelledby="email-settings-heading">
+        <h2 id="email-settings-heading">Email settings</h2>
+        <p class="field-note">Sender details used for customer order emails. The email provider key stays on the server and is never shown here.</p>
+        <form class="enquiry-form user-form" data-settings-form>
+          <div class="user-form__identity">
+            <div class="user-form__grid">
+              <div class="field">
+                <label for="from-name">From name</label>
+                <input id="from-name" name="from_name" type="text" maxlength="80" required>
+              </div>
+              <div class="field">
+                <label for="from-email">From email address</label>
+                <input id="from-email" name="from_email" type="email" maxlength="254" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="reply-to">Reply-to email address</label>
+                <input id="reply-to" name="reply_to" type="email" maxlength="254" autocomplete="off">
+              </div>
+              <div class="field">
+                <label for="support-email">Support email address</label>
+                <input id="support-email" name="support_email" type="email" maxlength="254" autocomplete="off">
+              </div>
+            </div>
+            <p class="field-note" data-sender-note></p>
+          </div>
+          <div class="user-form__actions" data-settings-actions hidden>
+            <button class="button button--primary" type="submit">Save email settings</button>
+          </div>
+          <p class="form-status" role="status" data-settings-status></p>
+        </form>
+        <div class="permission-card" data-provider-card>
+          <h3 class="permission-card__title">Email provider</h3>
+          <dl class="owner-facts" data-provider-facts></dl>
+        </div>
+      </section>
+      <section class="owner-list" data-email-templates hidden aria-labelledby="order-email-heading">
+        <h2 id="order-email-heading">Order email notifications</h2>
+        <p class="field-note">Each order status can send its own message. A status that does not change does not send another email.</p>
+        <div data-template-list></div>
+        <section class="permission-card" data-preview-panel hidden aria-labelledby="preview-heading">
+          <h3 id="preview-heading">Preview</h3>
+          <p data-preview-subject></p>
+          <iframe title="Email preview" data-preview-frame sandbox></iframe>
+          <p class="field-note">This preview uses sample order details. It does not send an email and it does not change an order.</p>
+        </section>
+      </section>
+    </main>
+    <script src="../js/config.js"></script>
+    <script src="../js/owner-access.js"></script>
+    <script src="../js/owner-settings.js"></script>
+  </body>
+</html>

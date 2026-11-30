@@ -1,11 +1,14 @@
 """FastAPI application."""
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 
 from app.api.v1.router import router as v1_router
 from app.core.config import get_settings
+from app.notifications.worker import start_worker
 from app.products.images import router as product_images_router
 
 # Nginx allows 26 MB. Starlette otherwise stops each multipart part at 1 MB,
@@ -27,9 +30,19 @@ def _form(
 Request.form = _form  # type: ignore[method-assign]
 
 
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    stop = start_worker()
+    try:
+        yield
+    finally:
+        if stop is not None:
+            stop.set()
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
-    app = FastAPI(title="Omniprod API", version="0.1.0")
+    app = FastAPI(title="Omniprod API", version="0.1.0", lifespan=_lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.origin_list(),

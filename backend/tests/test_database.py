@@ -27,7 +27,7 @@ def test_isolated_database_has_migrated_tables(isolated_database_url: str) -> No
         ).scalars().all()
         revision = connection.execute(text("SELECT version_num FROM alembic_version")).scalar()
     engine.dispose()
-    assert revision == "20261127_0020"
+    assert revision == "20261130_0021"
     assert tables == [
         "access_audit_events",
         "account_invitations",
@@ -37,6 +37,8 @@ def test_isolated_database_has_migrated_tables(isolated_database_url: str) -> No
         "auth_login_attempts",
         "carousel_slides",
         "email_notifications",
+        "email_settings",
+        "email_templates",
         "file_cleanups",
         "order_items",
         "order_notes",

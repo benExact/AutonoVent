@@ -239,7 +239,7 @@
     defaults.owner = [];
     catalogue.forEach(function (group) {
       group.permissions.forEach(function (item) {
-        if (item.key.indexOf("users.create_owner") === 0 || item.key.indexOf("users.assign_permissions") === 0) {
+        if (item.key.indexOf("users.create_owner") === 0 || item.key.indexOf("users.assign_permissions") === 0 || item.key.indexOf("email_notifications.") === 0) {
           return;
         }
         if (item.key.indexOf("users.") === 0) {

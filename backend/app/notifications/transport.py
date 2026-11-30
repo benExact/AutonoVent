@@ -28,6 +28,8 @@ class OutgoingEmail:
     subject: str
     text_body: str
     html_body: str
+    from_address: str = ""
+    reply_to: str = ""
 
 
 CAPTURED: list[OutgoingEmail] = []
@@ -54,9 +56,11 @@ class SmtpTransport:
     def send(self, message: OutgoingEmail) -> DeliveryReceipt:
         email = EmailMessage()
         message_id = f"<{uuid.uuid4().hex}@autonovent.local>"
-        email["From"] = self.settings.email_from
+        email["From"] = message.from_address or self.settings.email_from
         email["To"] = message.recipient
         email["Subject"] = message.subject
+        if message.reply_to:
+            email["Reply-To"] = message.reply_to
         email["Message-ID"] = message_id
         email.set_content(message.text_body)
         email.add_alternative(message.html_body, subtype="html")
@@ -81,15 +85,16 @@ class ResendTransport:
     def send(self, message: OutgoingEmail) -> DeliveryReceipt:
         resend.api_key = self.settings.resend_api_key
         try:
-            result = resend.Emails.send(
-                {
-                    "from": self.settings.email_from,
-                    "to": [message.recipient],
-                    "subject": message.subject,
-                    "text": message.text_body,
-                    "html": message.html_body,
-                }
-            )
+            payload = {
+                "from": message.from_address or self.settings.email_from,
+                "to": [message.recipient],
+                "subject": message.subject,
+                "text": message.text_body,
+                "html": message.html_body,
+            }
+            if message.reply_to:
+                payload["reply_to"] = message.reply_to
+            result = resend.Emails.send(payload)
         except (ResendError, OSError, ValueError) as exc:
             raise EmailDeliveryError(_safe_error(exc, self.settings.resend_api_key)) from None
         message_id = _resend_id(result)

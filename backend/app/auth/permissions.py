@@ -80,6 +80,14 @@ GROUPS: tuple[tuple[str, tuple[tuple[str, str, str], ...]], ...] = (
         ),
     ),
     (
+        "Email notifications",
+        (
+            ("email_notifications.view", "View email notifications", "view"),
+            ("email_notifications.edit", "Edit email notifications", "change"),
+            ("email_notifications.test", "Preview and test email notifications", "change"),
+        ),
+    ),
+    (
         "Settings",
         (
             ("settings.view", "View settings", "view"),
@@ -115,13 +123,17 @@ DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "users.assign_permissions": ("users.view",),
     "users.reset_access": ("users.view",),
     "settings.edit": ("settings.view",),
+    "email_notifications.edit": ("email_notifications.view",),
+    "email_notifications.test": ("email_notifications.view",),
 }
 
 ALL_KEYS: tuple[str, ...] = tuple(key for _group, items in GROUPS for key, _label, _kind in items)
 LABELS: dict[str, str] = {key: label for _group, items in GROUPS for key, label, _kind in items}
 KINDS: dict[str, str] = {key: kind for _group, items in GROUPS for key, _label, kind in items}
 
-_OPERATIONAL = tuple(key for key in ALL_KEYS if not key.startswith("users."))
+_OPERATIONAL = tuple(
+    key for key in ALL_KEYS if not key.startswith("users.") and not key.startswith("email_notifications.")
+)
 OWNER_DEFAULTS: frozenset[str] = frozenset(
     _OPERATIONAL + ("users.view", "users.create_worker", "users.edit", "users.disable", "users.reset_access")
 )

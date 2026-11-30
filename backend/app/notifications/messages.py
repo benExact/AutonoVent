@@ -15,8 +15,16 @@ STATUS_COPY = {
 }
 
 
-def payment_confirmation(order: Order, *, logo_url: str, sandbox: bool = False) -> tuple[str, str, str]:
-    subject = f"Omniprod order {order.order_number} confirmed"
+def payment_confirmation(
+    order: Order,
+    *,
+    logo_url: str,
+    sandbox: bool = False,
+    subject: str | None = None,
+    intro: str | None = None,
+) -> tuple[str, str, str]:
+    subject = subject or f"Omniprod order {order.order_number} confirmed"
+    intro = intro or "Your order has been received and payment is confirmed."
     lines = _item_lines(order)
     address = _address(order)
     when = _when(order.created_at)
@@ -26,7 +34,7 @@ def payment_confirmation(order: Order, *, logo_url: str, sandbox: bool = False) 
             "Omniprod",
             "Shop practical products.",
             "",
-            "Your order has been received and payment is confirmed.",
+            intro,
             simulation,
             f"Order reference: {order.order_number}",
             f"Order date: {when}",
@@ -50,7 +58,7 @@ def payment_confirmation(order: Order, *, logo_url: str, sandbox: bool = False) 
     body = _html(
         logo_url=logo_url,
         heading="Payment confirmed",
-        intro="Your order has been received and payment is confirmed.",
+        intro=intro,
         simulation=simulation,
         rows=[
             ("Order reference", order.order_number),
@@ -66,14 +74,24 @@ def payment_confirmation(order: Order, *, logo_url: str, sandbox: bool = False) 
     return subject, text, body
 
 
-def fulfilment_update(order: Order, status: str, updated_at: datetime, shipment: Shipment | None, *, logo_url: str) -> tuple[str, str, str]:
+def fulfilment_update(
+    order: Order,
+    status: str,
+    updated_at: datetime,
+    shipment: Shipment | None,
+    *,
+    logo_url: str,
+    subject: str | None = None,
+    explanation: str | None = None,
+    include_tracking: bool = True,
+) -> tuple[str, str, str]:
     label = status.replace("_", " ").capitalize()
-    explanation = STATUS_COPY.get(status, "The fulfilment status of your order has changed.")
-    subject = f"Omniprod order {order.order_number} is {label.lower()}"
+    explanation = explanation or STATUS_COPY.get(status, "The fulfilment status of your order has changed.")
+    subject = subject or f"Omniprod order {order.order_number} is {label.lower()}"
     when = _when(updated_at)
     simulation = _simulation_note(order, sandbox=order.shipping_provider in {"bobgo", "shiplogic"})
     tracking = ""
-    if shipment is not None and shipment.tracking_number:
+    if include_tracking and shipment is not None and shipment.tracking_number:
         tracking = f"Tracking reference: {shipment.tracking_number}"
     text_lines = [
         "Omniprod",
@@ -147,7 +165,7 @@ def _html(
                 {logo}
                 <p style="margin:8px 0 0;color:#A3B18A;">Shop practical products.</p>
                 <h1 style="margin:24px 0 8px;font-size:24px;line-height:1.3;">{_esc(heading)}</h1>
-                <p style="margin:0;line-height:1.5;">{_esc(intro)}</p>
+                <p style="margin:0;line-height:1.5;">{'<br>'.join(_esc(line) for line in intro.splitlines()) or _esc(intro)}</p>
                 {simulation_html}
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-top:8px;">{detail_rows}</table>
                 {item_html}

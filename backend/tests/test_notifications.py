@@ -1,6 +1,7 @@
 """Customer notification tests stay in the isolated database and the capture transport."""
 
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 import smtplib
@@ -235,7 +236,7 @@ def test_owner_status_change_notifies_the_saved_customer_once(monkeypatch, isola
     assert rows[0].kind == "fulfilment_update"
     assert rows[0].recipient == CUSTOMER_EMAIL
     assert rows[0].status == "accepted"
-    assert "preparing your order" in rows[0].text_body.lower()
+    assert "started processing" in rows[0].text_body.lower()
     engine = create_engine(isolated_database_url)
     with Session(engine, expire_on_commit=False) as session:
         stored = session.get(Order, uuid.UUID(order["id"]))
@@ -272,6 +273,10 @@ def test_provider_failure_keeps_the_order_and_can_be_retried(monkeypatch, isolat
     get_settings.cache_clear()
     engine = create_engine(isolated_database_url)
     with Session(engine, expire_on_commit=False) as session:
+        waiting = session.scalar(select(EmailNotification))
+        assert waiting is not None
+        waiting.next_attempt_at = datetime.now(timezone.utc) - timedelta(seconds=5)
+        session.commit()
         assert deliver_pending(session) == 1
         stored = session.get(Order, uuid.UUID(order["id"]))
         assert stored is not None
@@ -282,4 +287,146 @@ def test_provider_failure_keeps_the_order_and_can_be_retried(monkeypatch, isolat
     assert len(rows) == 1
     assert rows[0].status == "accepted"
     assert rows[0].attempt_count == 2
+    assert len(CAPTURED) == 1
+
+
+def test_failed_delivery_waits_for_the_backoff_before_another_attempt(monkeypatch, isolated_database_url: str) -> None:
+    _prepare(monkeypatch, isolated_database_url)
+
+    class Broken:
+        name = "smtp"
+
+        def send(self, message):
+            del message
+            raise EmailDeliveryError("The mailbox refused the test message.")
+
+    monkeypatch.setattr("app.notifications.service.build_transport", lambda settings: Broken())
+    order = _order("fixture-email-order-backoff1")
+    assert _pay(order["id"], "success", "fixture-email-payment-backoff")["status"] == 200
+    engine = create_engine(isolated_database_url)
+    with Session(engine, expire_on_commit=False) as session:
+        assert deliver_pending(session) == 0
+        row = session.scalar(select(EmailNotification))
+        assert row is not None
+        assert row.status == "failed"
+        assert row.attempt_count == 1
+    engine.dispose()
+
+
+def test_disabled_template_does_not_queue_a_customer_email(monkeypatch, isolated_database_url: str) -> None:
+    _prepare(monkeypatch, isolated_database_url)
+    _owner(isolated_database_url)
+    engine = create_engine(isolated_database_url)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE email_templates SET enabled = false WHERE key = 'processing'"))
+    engine.dispose()
+    order = _order("fixture-email-order-disabled")
+    _login()
+    updated = _fulfil(order["id"], "processing")
+    assert updated.status_code == 200
+    assert _notifications(isolated_database_url, order["id"]) == []
+    restore = create_engine(isolated_database_url)
+    with restore.begin() as connection:
+        connection.execute(text("UPDATE email_templates SET enabled = true WHERE key = 'processing'"))
+    restore.dispose()
+
+
+def test_packed_and_shipped_emails_follow_the_status_and_include_tracking(monkeypatch, isolated_database_url: str) -> None:
+    _prepare(monkeypatch, isolated_database_url)
+    _owner(isolated_database_url)
+    order = _order("fixture-email-order-packed01")
+    _login()
+    assert _fulfil(order["id"], "processing").status_code == 200
+    assert _fulfil(order["id"], "packed").status_code == 200
+    engine = create_engine(isolated_database_url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                INSERT INTO shipments (id, order_id, status, tracking_number)
+                VALUES (:id, :order_id, 'pending', 'TRK123456')
+                """
+            ),
+            {"id": str(uuid.uuid4()), "order_id": order["id"]},
+        )
+    engine.dispose()
+    assert _fulfil(order["id"], "shipped").status_code == 200
+    rows = _notifications(isolated_database_url, order["id"])
+    assert [row.template_key for row in rows] == ["processing", "packed", "shipped"]
+    assert "packed" in rows[1].subject.lower()
+    assert "TRK123456" in rows[2].text_body
+    assert _fulfil(order["id"], "shipped").status_code == 422
+    assert len(_notifications(isolated_database_url, order["id"])) == 3
+
+
+def test_an_internal_note_does_not_queue_an_email(monkeypatch, isolated_database_url: str) -> None:
+    _prepare(monkeypatch, isolated_database_url)
+    _owner(isolated_database_url)
+    order = _order("fixture-email-order-note0001")
+    _login()
+    response = client.post(
+        f"/api/v1/orders/{order['id']}/notes",
+        json={"body": "Packed beside the bench. Internal only."},
+        headers={"X-CSRF-Token": client.cookies.get("autonovent_csrf") or ""},
+    )
+    assert response.status_code == 200
+    assert _notifications(isolated_database_url, order["id"]) == []
+
+
+def test_shipped_without_tracking_omits_the_tracking_line(monkeypatch, isolated_database_url: str) -> None:
+    _prepare(monkeypatch, isolated_database_url)
+    _owner(isolated_database_url)
+    order = _order("fixture-email-order-notrack1")
+    _login()
+    assert _fulfil(order["id"], "processing").status_code == 200
+    assert _fulfil(order["id"], "packed").status_code == 200
+    assert _fulfil(order["id"], "shipped").status_code == 200
+    shipped = _notifications(isolated_database_url, order["id"])[-1]
+    assert shipped.template_key == "shipped"
+    assert "TRK" not in shipped.text_body
+    assert "Tracking number:" not in shipped.text_body
+
+
+def test_delivery_stops_at_the_attempt_limit_until_an_owner_retries(monkeypatch, isolated_database_url: str) -> None:
+    _prepare(monkeypatch, isolated_database_url)
+    _owner(isolated_database_url)
+
+    class Broken:
+        name = "smtp"
+
+        def send(self, message):
+            del message
+            raise EmailDeliveryError("The mailbox timed out.")
+
+    monkeypatch.setattr("app.notifications.service.build_transport", lambda settings: Broken())
+    order = _order("fixture-email-order-maxtry1")
+    assert _pay(order["id"], "success", "fixture-email-payment-maxtry")["status"] == 200
+    engine = create_engine(isolated_database_url)
+    with Session(engine, expire_on_commit=False) as session:
+        row = session.scalar(select(EmailNotification))
+        assert row is not None
+        row.attempt_count = get_settings().email_max_attempts
+        row.status = "failed"
+        row.next_attempt_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+        session.commit()
+        notification_id = row.id
+        assert deliver_pending(session) == 0
+        session.refresh(row)
+        assert row.attempt_count == get_settings().email_max_attempts
+        assert row.status == "failed"
+    engine.dispose()
+
+    monkeypatch.setattr(
+        "app.notifications.service.build_transport",
+        lambda settings: __import__("app.notifications.transport", fromlist=["CaptureTransport"]).CaptureTransport(),
+    )
+    get_settings.cache_clear()
+    _login()
+    response = client.post(
+        f"/api/v1/orders/{order['id']}/notifications/{notification_id}/retry",
+        headers={"X-CSRF-Token": client.cookies.get("autonovent_csrf") or ""},
+    )
+    assert response.status_code == 200
+    assert response.json()["status"] == "accepted"
+    assert response.json()["attempt_count"] == get_settings().email_max_attempts
     assert len(CAPTURED) == 1

@@ -38,6 +38,8 @@ class Settings(BaseSettings):
     resend_api_key: str = ""
     email_logo_url: str = ""
     email_max_attempts: int = 5
+    email_worker_enabled: bool = False
+    email_worker_interval_seconds: int = 60
     address_provider: str = ""
     google_places_api_key: str = ""
     product_image_dir: str = "var/product-images"
@@ -204,6 +206,8 @@ class Settings(BaseSettings):
             raise ValueError("Resend email needs RESEND_API_KEY and EMAIL_FROM.")
         if self.email_max_attempts < 1:
             raise ValueError("EMAIL_MAX_ATTEMPTS must be at least 1.")
+        if self.email_worker_interval_seconds < 15 or self.email_worker_interval_seconds > 3600:
+            raise ValueError("EMAIL_WORKER_INTERVAL_SECONDS must be between 15 and 3600.")
         provider = self.address_provider.strip().lower()
         if provider not in {"", "google"}:
             raise ValueError("ADDRESS_PROVIDER must be empty or google.")

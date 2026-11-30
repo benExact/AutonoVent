@@ -472,6 +472,77 @@
       textOrMissing(event.actor),
     ]);
     host.append(historyTable("Status history", ["When", "What", "From", "To", "Who"], rows));
+    renderNotifications(host, order);
+  }
+
+  function renderNotifications(host, order) {
+    if (!can("email_notifications.view")) {
+      return;
+    }
+    const heading = document.createElement("h2");
+    heading.textContent = "Email notifications";
+    const status = document.createElement("p");
+    status.className = "form-status";
+    status.setAttribute("role", "status");
+    status.textContent = "Loading email notifications.";
+    const list = document.createElement("div");
+    list.className = "owner-mail-list";
+    host.append(heading, status, list);
+    api("/api/v1/orders/" + encodeURIComponent(order.id) + "/notifications").then(function (response) {
+      if (response.status === 403) {
+        heading.remove();
+        status.remove();
+        list.remove();
+        return null;
+      }
+      if (!response.ok) {
+        status.textContent = "Email notifications could not be loaded.";
+        return null;
+      }
+      return response.json();
+    }).then(function (body) {
+      if (!body) return;
+      const rows = body.notifications || [];
+      if (!rows.length) {
+        status.textContent = "No customer emails have been queued for this order.";
+        return;
+      }
+      status.textContent = "";
+      rows.forEach(function (item) {
+        const card = document.createElement("article");
+        card.className = "owner-card";
+        const title = document.createElement("p");
+        title.className = "eyebrow";
+        title.textContent = item.label || "Email";
+        const copy = document.createElement("p");
+        copy.textContent = item.subject + " · " + item.recipient;
+        const meta = document.createElement("p");
+        meta.textContent = item.status + " · " + when(item.created_at) + " · " + item.attempt_count + " of " + item.max_attempts + " attempts";
+        card.append(title, copy, meta);
+        if (item.last_error) {
+          const error = document.createElement("p");
+          error.textContent = item.last_error;
+          card.append(error);
+        }
+        if (item.can_retry && can("email_notifications.edit")) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "button button--secondary";
+          button.textContent = "Retry email";
+          button.addEventListener("click", function () {
+            button.disabled = true;
+            api("/api/v1/orders/" + encodeURIComponent(order.id) + "/notifications/" + encodeURIComponent(item.id) + "/retry", {
+              method: "POST",
+              headers: { Accept: "application/json", "X-CSRF-Token": csrfFromCookie() },
+            }).then(function () {
+              renderDetail(order);
+            });
+          });
+          card.append(button);
+        }
+        list.append(card);
+      });
+    });
   }
 
   function loadOrder() {
